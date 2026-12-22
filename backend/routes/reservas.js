@@ -8,6 +8,7 @@
 const express  = require('express');
 const multer   = require('multer');
 const path     = require('path');
+const { UPLOADS_DIR } = require('../config/rutas');
 const fs       = require('fs');
 const router   = express.Router();
 const { HABITACIONES, generarCodigo, calcularTotal } = require('../models/Reserva');
@@ -18,7 +19,7 @@ const email    = require('../services/email');
 // ── Multer para comprobante de transferencia ──────────────────────────────────
 const almacenamientoComprobante = multer.diskStorage({
   destination: (req, file, cb) => {
-    const dir = path.join(__dirname, '../uploads/comprobantes');
+    const dir = path.join(UPLOADS_DIR, 'comprobantes');
     fs.mkdirSync(dir, { recursive: true });
     cb(null, dir);
   },
@@ -163,7 +164,7 @@ router.post('/', subirComprobante.single('comprobante_pago'), async (req, res) =
     const reservaGuardada = db.prepare('SELECT * FROM reservas WHERE codigo = ?').get(codigo);
 
     const rutaComprobante = archivoComprobante
-      ? path.join(__dirname, '../uploads/comprobantes', archivoComprobante)
+      ? path.join(UPLOADS_DIR, 'comprobantes', archivoComprobante)
       : null;
 
     email.enviarConfirmacionHuesped(reservaGuardada).catch(e => console.error('[Email]', e.message));
@@ -339,7 +340,7 @@ router.post('/grupo', subirComprobante.single('comprobante_pago'), async (req, r
     const reservasGrupo = db.prepare('SELECT * FROM reservas WHERE grupo_id = ?').all(grupoCodigo);
 
     const rutaComprobante = archivoComprobante
-      ? path.join(__dirname, '../uploads/comprobantes', archivoComprobante)
+      ? path.join(UPLOADS_DIR, 'comprobantes', archivoComprobante)
       : null;
 
     reservasGrupo.forEach(r => {

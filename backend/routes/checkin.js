@@ -11,11 +11,12 @@ const router  = express.Router();
 const email     = require('../services/email');
 const whatsapp  = require('../services/whatsapp');
 const ocr       = require('../services/ocr');
+const { UPLOADS_DIR } = require('../config/rutas');
 
 // ── Configuración de Multer (subida de foto de cédula) ────────────────────────
 const almacenamiento = multer.diskStorage({
   destination: (req, file, cb) => {
-    const dir = path.join(__dirname, '../uploads/cedulas');
+    const dir = path.join(UPLOADS_DIR, 'cedulas');
     fs.mkdirSync(dir, { recursive: true });
     cb(null, dir);
   },
@@ -125,7 +126,7 @@ router.post('/', recibirFoto, async (req, res) => {
     email.enviarConfirmacionCheckin(checkin, reserva, correoHuesped).catch(e => console.error('[Email checkin]', e.message));
   }
 
-  const rutaFoto = fotoCedula ? path.join(__dirname, '../uploads/cedulas', fotoCedula) : null;
+  const rutaFoto = fotoCedula ? path.join(UPLOADS_DIR, 'cedulas', fotoCedula) : null;
   const verificacion = rutaFoto ? await ocr.verificarCedula(rutaFoto) : null;
   const resumen = resumenVerificacion(verificacion, texto(b.foto_fallida));
   if (resumen.alerta) console.warn(`[Checkin] Revisar ${codigoFinal}: ${resumen.texto}`);

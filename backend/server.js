@@ -14,8 +14,9 @@ const Database   = require('better-sqlite3');
 
 const { crearTablaReservas } = require('./models/Reserva');
 const { crearTablaCheckins } = require('./models/Checkin');
-const { iniciarRecordatorios } = require('./services/recordatorioCheckout');
+const { iniciarRecordatorios, verificarYEnviar } = require('./services/recordatorioCheckout');
 const { soloAdmin } = require('./middleware/auth');
+const rutas = require('./config/rutas');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -29,8 +30,8 @@ app.disable('x-powered-by');
 const DOMINIO_CANONICO = 'hotelestaciondelsol.com';
 
 // ── Base de datos ─────────────────────────────────────────────────────────────
-const dbPath = process.env.DATABASE_URL || './datos/estacion_del_sol.db';
-fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+rutas.prepararCarpetas();
+const dbPath = rutas.DB_PATH;
 
 const db = new Database(dbPath);
 db.pragma('journal_mode = WAL');
@@ -103,7 +104,7 @@ app.use(express.static(path.join(__dirname, 'frontend'), {
 }));
 
 // Archivos subidos (cédulas y comprobantes de pago): solo con la clave de administrador.
-app.use('/uploads', soloAdmin, express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads', soloAdmin, express.static(rutas.UPLOADS_DIR));
 
 // ── Rate limiting ─────────────────────────────────────────────────────────────
 const limiteGeneral = rateLimit({
@@ -139,6 +140,17 @@ app.use('/api/admin',               require('./routes/admin'));
 app.use('/api/contacto',            require('./routes/contacto'));
 app.use('/api/webhook',             require('./routes/webhook'));
 app.use('/api/enviar-datos-bancarios', require('./routes/datosbancarios'));
+
+// La llama una tarea programada de Hostinger cada 15 minutos; fuera de las 10:00 (Ecuador) no hace nada
+app.get('/api/recordatorios/checkout', async (req, res) => {
+  try {
+    const resultado = await verificarYEnviar(db);
+    res.json({ ok: true, enviados: resultado.enviados });
+  } catch (err) {
+    console.error('[Recordatorio]', err.message);
+    res.status(500).json({ ok: false });
+  }
+});
 
 // Ruta de salud
 app.get('/api/salud', (req, res) => {
