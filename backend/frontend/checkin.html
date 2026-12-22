@@ -392,8 +392,8 @@
             <circle cx="12" cy="12" r="3"/>
             <path d="M3 9h18"/>
           </svg>
-          <p><strong>Toca para subir foto</strong><br>JPG, PNG o PDF · máx. 5 MB</p>
-          <input type="file" id="foto-cedula" accept=".jpg,.jpeg,.png,.pdf" onchange="manejarArchivo(event)" />
+          <p><strong>Toca para subir foto</strong><br>Foto con buena luz y que se lean los datos</p>
+          <input type="file" id="foto-cedula" accept="image/*,.pdf" onchange="manejarArchivo(event)" />
           <div class="archivo-nombre" id="archivo-nombre"></div>
         </div>
         <span class="error-msg">Debes subir la foto de tu cédula o pasaporte</span>
@@ -438,6 +438,12 @@
             <option value="5">5 personas</option>
           </select>
         </div>
+      </div>
+
+      <div class="grupo" id="g-fecha-salida">
+        <label>Fecha de salida</label>
+        <input type="date" id="fecha-salida" />
+        <span class="error-msg">Elige una fecha de hoy en adelante</span>
       </div>
 
       <div class="grupo">
@@ -490,8 +496,37 @@
 
 <script>
   const API = '';
+  const MAX_BYTES = 5 * 1024 * 1024;
+  const MSG_FALLA = 'No pudimos enviar tu check-in. Revisa tu conexión e inténtalo de nuevo, o escríbenos por WhatsApp.';
 
   let pasoActual = 1;
+  let fotoLista = null;       // foto ya reducida y convertida a JPG, lista para enviar
+  let procesandoFoto = false;
+
+  function hoyLocal() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  document.getElementById('fecha-salida').min = hoyLocal();
+
+  // Reduce la foto y la pasa a JPG: así pesa poco y las fotos de iPhone (HEIC) también sirven
+  function comprimirImagen(archivo) {
+    return new Promise((resolver, rechazar) => {
+      const url = URL.createObjectURL(archivo);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const escala = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width  = Math.round(img.naturalWidth * escala);
+        canvas.height = Math.round(img.naturalHeight * escala);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(b => b ? resolver(b) : rechazar(new Error('toBlob')), 'image/jpeg', 0.85);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rechazar(new Error('decode')); };
+      img.src = url;
+    });
+  }
 
   // ── Navegación entre pasos ─────────────────────────────────────────────────
   function irAPaso(n) {
@@ -508,23 +543,49 @@
   }
 
   // ── Manejar archivo subido ─────────────────────────────────────────────────
-  function manejarArchivo(evento) {
+  async function manejarArchivo(evento) {
     const archivo = evento.target.files[0];
     if (!archivo) return;
 
     const zona     = document.getElementById('zona-archivo');
     const nombreEl = document.getElementById('archivo-nombre');
-
-    if (archivo.size > 5 * 1024 * 1024) {
-      mostrarError('El archivo supera los 5 MB permitidos');
+    const rechazar = (msg) => {
+      fotoLista = null;
       evento.target.value = '';
-      return;
-    }
+      zona.classList.remove('activo');
+      nombreEl.textContent = '';
+      nombreEl.style.display = 'none';
+      mostrarError(msg);
+    };
 
-    zona.classList.add('activo');
-    nombreEl.textContent = `✔ ${archivo.name}`;
+    fotoLista = null;
+    ocultarError();
+    nombreEl.textContent = 'Procesando foto…';
     nombreEl.style.display = 'block';
-    document.getElementById('g-foto').classList.remove('error');
+    procesandoFoto = true;
+
+    try {
+      const esPdf = archivo.type === 'application/pdf' || /\.pdf$/i.test(archivo.name);
+      if (esPdf) {
+        if (archivo.size > MAX_BYTES) return rechazar('El PDF pesa más de 5 MB. Mejor toma una foto de tu cédula.');
+        fotoLista = archivo;
+      } else {
+        let jpg;
+        try {
+          jpg = await comprimirImagen(archivo);
+        } catch (_) {
+          return rechazar('No pudimos abrir esa foto. Toma una nueva foto de tu cédula o elige otra imagen.');
+        }
+        if (jpg.size > MAX_BYTES) return rechazar('La foto sigue pesando demasiado. Toma otra foto de tu cédula.');
+        fotoLista = new File([jpg], 'cedula.jpg', { type: 'image/jpeg' });
+      }
+
+      zona.classList.add('activo');
+      nombreEl.textContent = `✔ ${archivo.name}`;
+      document.getElementById('g-foto').classList.remove('error');
+    } finally {
+      procesandoFoto = false;
+    }
   }
 
   // ── Validar Paso 1 (datos personales) ──────────────────────────────────────
@@ -536,7 +597,7 @@
     const telefono  = document.getElementById('telefono').value.trim();
     const emergencia = document.getElementById('contacto-emergencia').value.trim();
     const correo    = document.getElementById('correo').value.trim();
-    const foto      = document.getElementById('foto-cedula').files[0];
+    const foto      = fotoLista;
     const acepta    = document.getElementById('acepto-terminos').checked;
 
     let hayError = false;
@@ -555,6 +616,7 @@
     marcar('g-foto',       !foto);
     marcar('g-terminos',   !acepta);
 
+    if (procesandoFoto) { mostrarError('Espera un momento, estamos procesando tu foto.'); return; }
     if (hayError) return;
     irAPaso(2);
   }
@@ -571,7 +633,8 @@
     const hora       = document.getElementById('hora-llegada').value;
     const personas   = document.getElementById('personas').value;
     const solicitudes = document.getElementById('solicitudes').value.trim();
-    const foto       = document.getElementById('foto-cedula').files[0];
+    const foto       = fotoLista;
+    const fechaSalida = document.getElementById('fecha-salida').value;
     const acepta     = document.getElementById('acepto-terminos').checked;
 
     // Verificar datos del paso 1 por si acaso
@@ -584,6 +647,9 @@
     let hayError = false;
     if (!hora) { document.getElementById('g-hora').classList.add('error'); hayError = true; }
     else         document.getElementById('g-hora').classList.remove('error');
+    const salidaInvalida = fechaSalida && fechaSalida < hoyLocal();
+    document.getElementById('g-fecha-salida').classList.toggle('error', !!salidaInvalida);
+    if (salidaInvalida) hayError = true;
     if (hayError) return;
 
     const btn = document.getElementById('btn-enviar');
@@ -603,9 +669,8 @@
       formData.append('personas',            personas);
       formData.append('solicitudes',         solicitudes);
       formData.append('acepto_terminos',     acepta ? 'true' : 'false');
-      formData.append('foto_cedula',         foto);
+      formData.append('foto_cedula',         foto, foto.name || 'cedula.jpg');
       formData.append('correo',              correo);
-      const fechaSalida = document.getElementById('fecha-salida') ? document.getElementById('fecha-salida').value : '';
       if (fechaSalida) formData.append('fecha_salida', fechaSalida);
 
       const resp = await fetch(`${API}/api/checkin`, {
@@ -613,27 +678,39 @@
         body: formData,
       });
 
-      const datos = await resp.json();
+      // Si el servidor responde algo que no es JSON (caída, tiempo agotado), no mostrar errores técnicos
+      let datos = {};
+      try { datos = await resp.json(); } catch (_) {}
 
       if (!resp.ok) {
-        throw new Error(datos.error || 'Error al registrar el check-in');
+        throw new Error(datos.error || MSG_FALLA);
       }
 
       document.getElementById('form-card').style.display = 'none';
       document.getElementById('exito').classList.add('visible');
 
     } catch (err) {
-      mostrarError(err.message);
+      mostrarError(err instanceof TypeError ? MSG_FALLA : err.message, true);
       btn.disabled = false;
       btn.textContent = 'Completar check-in ☀';
     }
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
-  function mostrarError(msg) {
+  function mostrarError(msg, conWhatsApp = false) {
     const el = document.getElementById('alerta-error');
     el.textContent = msg;
+    if (conWhatsApp) {
+      const enlace = document.createElement('a');
+      enlace.href = 'https://wa.me/593986721666?text=' + encodeURIComponent('Hola, tengo un problema con el check-in en línea');
+      enlace.target = '_blank';
+      enlace.rel = 'noopener';
+      enlace.textContent = ' Escribir por WhatsApp →';
+      enlace.style.cssText = 'color:inherit;font-weight:600;text-decoration:underline;';
+      el.appendChild(enlace);
+    }
     el.classList.add('visible');
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
   function ocultarError() {
     document.getElementById('alerta-error').classList.remove('visible');

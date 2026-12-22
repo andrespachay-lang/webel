@@ -152,24 +152,42 @@ async function enviarNotificacionHotel(reserva, rutaComprobante = null) {
 }
 
 // ── Confirmación de check-in al huésped ───────────────────────────────────────
-async function enviarConfirmacionCheckin(checkin, reserva) {
+function escaparHtml(texto) {
+  return String(texto ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Filas de la reserva web; un check-in directo (sin reserva) no las tiene
+function filasReserva(reserva) {
+  if (!reserva || reserva.habitacion === '-') return '';
+  return `
+      <tr><td>Habitación</td><td>${escaparHtml(reserva.habitacion)}</td></tr>
+      <tr><td>Llegada</td><td>${formatearFecha(reserva.fecha_entrada)}</td></tr>`;
+}
+
+function filaSalida(checkin) {
+  return checkin.fecha_salida ? `<tr><td>Salida</td><td>${formatearFecha(checkin.fecha_salida)}</td></tr>` : '';
+}
+
+async function enviarConfirmacionCheckin(checkin, reserva, destinatario) {
   const transporte = crearTransporte();
+  const e = escaparHtml;
+  const esDirecto = String(checkin.codigo_reserva).startsWith('DIRECTO-');
 
   const contenido = `
-    <p>Hola <strong>${checkin.nombre} ${checkin.apellido}</strong>,</p>
-    <p>Tu check-in para la reserva <strong>${checkin.codigo_reserva}</strong> ha sido recibido. ¡Ya tienes todo listo para llegar!</p>
+    <p>Hola <strong>${e(checkin.nombre)} ${e(checkin.apellido)}</strong>,</p>
+    <p>Tu check-in ${esDirecto ? '' : `para la reserva <strong>${e(checkin.codigo_reserva)}</strong> `}ha sido recibido. ¡Ya tienes todo listo para llegar!</p>
 
     <table class="tabla">
-      <tr><td>Habitación</td><td>${reserva.habitacion}</td></tr>
-      <tr><td>Llegada</td><td>${formatearFecha(reserva.fecha_entrada)}</td></tr>
-      <tr><td>Hora estimada</td><td>${checkin.hora_llegada}</td></tr>
-      <tr><td>Personas</td><td>${checkin.personas}</td></tr>
-      <tr><td>Dirección registrada</td><td>${checkin.direccion}</td></tr>
-      <tr><td>Teléfono</td><td>${checkin.telefono}</td></tr>
-      <tr><td>Contacto de emergencia</td><td>${checkin.contacto_emergencia}</td></tr>
+      ${filasReserva(reserva)}
+      ${filaSalida(checkin)}
+      <tr><td>Hora estimada</td><td>${e(checkin.hora_llegada)}</td></tr>
+      <tr><td>Personas</td><td>${e(checkin.personas)}</td></tr>
+      <tr><td>Dirección registrada</td><td>${e(checkin.direccion)}</td></tr>
+      <tr><td>Teléfono</td><td>${e(checkin.telefono)}</td></tr>
+      <tr><td>Contacto de emergencia</td><td>${e(checkin.contacto_emergencia)}</td></tr>
     </table>
 
-    ${checkin.solicitudes ? `<p><strong>Solicitudes registradas:</strong> ${checkin.solicitudes}</p>` : ''}
+    ${checkin.solicitudes ? `<p><strong>Solicitudes registradas:</strong> ${e(checkin.solicitudes)}</p>` : ''}
 
     <p style="font-size:0.85rem;color:#5A6C7D;">
       Recuerda: el horario de <strong>check-in</strong> es a partir de las <strong>15:00</strong>
@@ -181,8 +199,8 @@ async function enviarConfirmacionCheckin(checkin, reserva) {
 
   await transporte.sendMail({
     from: `"Estación del Sol" <${process.env.EMAIL_USER}>`,
-    to: reserva.correo,
-    subject: `☀ Check-in recibido ${checkin.codigo_reserva} — Estación del Sol`,
+    to: destinatario,
+    subject: `☀ Check-in recibido — Estación del Sol`,
     html: plantillaBase(contenido),
   });
 }
@@ -190,24 +208,26 @@ async function enviarConfirmacionCheckin(checkin, reserva) {
 // ── Notificación interna de check-in al hotel (con foto de cédula) ────────────
 async function enviarNotificacionCheckinHotel(checkin, reserva, rutaFotoCedula = null) {
   const transporte = crearTransporte();
+  const e = escaparHtml;
 
   const contenido = `
     <p><strong>Nuevo check-in en línea registrado.</strong></p>
     <table class="tabla">
-      <tr><td>Reserva</td><td>${checkin.codigo_reserva}</td></tr>
-      <tr><td>Huésped</td><td>${checkin.nombre} ${checkin.apellido}</td></tr>
-      <tr><td>Cédula / Pasaporte</td><td>${checkin.cedula}</td></tr>
-      <tr><td>Dirección</td><td>${checkin.direccion}</td></tr>
-      <tr><td>Teléfono</td><td>${checkin.telefono}</td></tr>
-      <tr><td>Contacto de emergencia</td><td>${checkin.contacto_emergencia}</td></tr>
-      <tr><td>Habitación</td><td>${reserva.habitacion}</td></tr>
-      <tr><td>Llegada</td><td>${formatearFecha(reserva.fecha_entrada)}</td></tr>
-      <tr><td>Hora estimada</td><td>${checkin.hora_llegada}</td></tr>
-      <tr><td>Personas</td><td>${checkin.personas}</td></tr>
+      <tr><td>Código</td><td>${e(checkin.codigo_reserva)}</td></tr>
+      <tr><td>Huésped</td><td>${e(checkin.nombre)} ${e(checkin.apellido)}</td></tr>
+      <tr><td>Cédula / Pasaporte</td><td>${e(checkin.cedula)}</td></tr>
+      <tr><td>Correo</td><td>${e(checkin.correo || '—')}</td></tr>
+      <tr><td>Dirección</td><td>${e(checkin.direccion)}</td></tr>
+      <tr><td>Teléfono</td><td>${e(checkin.telefono)}</td></tr>
+      <tr><td>Contacto de emergencia</td><td>${e(checkin.contacto_emergencia)}</td></tr>
+      ${filasReserva(reserva)}
+      ${filaSalida(checkin)}
+      <tr><td>Hora estimada</td><td>${e(checkin.hora_llegada)}</td></tr>
+      <tr><td>Personas</td><td>${e(checkin.personas)}</td></tr>
       <tr><td>Condiciones de la estancia</td><td style="color:#27ae60;font-weight:600;">✔ Aceptadas</td></tr>
       <tr><td>Foto de identificación</td><td>${rutaFotoCedula ? '✔ Adjunta en este correo' : 'No adjuntada'}</td></tr>
     </table>
-    ${checkin.solicitudes ? `<p><strong>Solicitudes:</strong> ${checkin.solicitudes}</p>` : ''}`;
+    ${checkin.solicitudes ? `<p><strong>Solicitudes:</strong> ${e(checkin.solicitudes)}</p>` : ''}`;
 
   const adjuntos = [];
   if (rutaFotoCedula) {
@@ -304,6 +324,7 @@ async function enviarMensajeContacto({ nombre, correo, mensaje }) {
 
 // ── Utilidad de fecha ─────────────────────────────────────────────────────────
 function formatearFecha(fecha) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha ?? ''))) return '—';
   const [año, mes, dia] = fecha.split('-');
   const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   return `${dia} ${meses[parseInt(mes, 10) - 1]} ${año}`;

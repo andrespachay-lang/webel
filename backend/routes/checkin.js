@@ -40,8 +40,20 @@ const subida = multer({
   fileFilter: filtroArchivos,
 });
 
+// Errores de la subida con mensajes que el huésped entienda (antes salía "Error interno del servidor")
+function recibirFoto(req, res, next) {
+  subida.single('foto_cedula')(req, res, (err) => {
+    if (!err) return next();
+    console.warn('[Checkin] Foto rechazada:', err.code || err.message);
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ error: 'La foto pesa más de 5 MB. Toma otra foto o elige una más liviana.' });
+    }
+    return res.status(400).json({ error: 'Formato de foto no compatible. Sube una foto JPG o PNG de tu cédula o pasaporte.' });
+  });
+}
+
 // ── POST /api/checkin ─────────────────────────────────────────────────────────
-router.post('/', subida.single('foto_cedula'), async (req, res) => {
+router.post('/', recibirFoto, async (req, res) => {
   const db = req.app.get('db');
 
   const {
@@ -83,9 +95,9 @@ router.post('/', subida.single('foto_cedula'), async (req, res) => {
   const codigoFinal = codigo_reserva || `DIRECTO-${Date.now()}`;
 
   // Buscar reserva si hay código; si no, usar objeto vacío
-  const reserva = codigo_reserva
-    ? db.prepare(`SELECT * FROM reservas WHERE codigo = ? AND estado != 'cancelada'`).get(codigo_reserva)
-    : { habitacion: '-', fecha_entrada: '-', correo: null };
+  const reserva = (codigo_reserva &&
+    db.prepare(`SELECT * FROM reservas WHERE codigo = ? AND estado != 'cancelada'`).get(codigo_reserva))
+    || { habitacion: '-', fecha_entrada: '-', correo: null };
 
   // ── Evitar check-in duplicado (solo si hay código de reserva) ────────────
   if (codigo_reserva) {
@@ -103,6 +115,7 @@ router.post('/', subida.single('foto_cedula'), async (req, res) => {
   if (rutaFotoTemp) {
     const verificacion = await ocr.verificarCedula(rutaFotoTemp);
     if (!verificacion.ok && !verificacion.ilegible) {
+      console.warn(`[Checkin] Rechazado por edad (${verificacion.edad} años): ${nombre} ${apellido}`);
       fs.unlinkSync(rutaFotoTemp);
       return res.status(400).json({
         error: `No se puede completar el check-in. La fecha de nacimiento detectada indica que no cumples con la edad mínima requerida (18 años).`,
@@ -145,8 +158,10 @@ router.post('/', subida.single('foto_cedula'), async (req, res) => {
   const rutaFotoCedula = fotoCedula ? path.join(__dirname, '../uploads/cedulas', fotoCedula) : null;
 
   // ── Notificaciones ───────────────────────────────────────────────────────
-  if (reserva.correo) {
-    email.enviarConfirmacionCheckin(checkin, reserva).catch(e => console.error('[Email checkin]', e.message));
+  console.log(`[Checkin] Registrado ${codigoFinal}: ${nombre} ${apellido}`);
+  const correoHuesped = checkin.correo || reserva.correo;
+  if (correoHuesped) {
+    email.enviarConfirmacionCheckin(checkin, reserva, correoHuesped).catch(e => console.error('[Email checkin]', e.message));
   }
   email.enviarNotificacionCheckinHotel(checkin, reserva, rutaFotoCedula).catch(e => console.error('[Email checkin hotel]', e.message));
   whatsapp.enviarWhatsApp(whatsapp.mensajeCheckin(checkin, reserva)).catch(e => console.error('[WA checkin]', e.message));

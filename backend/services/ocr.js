@@ -1,20 +1,57 @@
 /**
  * Servicio OCR para verificar cédulas ecuatorianas
- * Extrae fecha de nacimiento y verifica mayoría de edad
+ * Extrae fecha de nacimiento y verifica mayoría de edad.
+ * Nunca debe bloquear ni tumbar el check-in: ante cualquier problema devuelve
+ * { ok: true, ilegible: true } y el hotel revisa la foto a mano.
  */
 
+const fs        = require('fs');
+const path      = require('path');
 const Tesseract = require('tesseract.js');
 
 const EDAD_MINIMA = 18;
+const TIEMPO_MAXIMO_MS = 25000;
 
-/**
- * Extrae texto de una imagen con OCR
- */
+// Diccionario de español instalado con npm: así no depende de descargarlo de internet
+const RUTA_IDIOMA = path.join(
+  path.dirname(require.resolve('@tesseract.js-data/spa/package.json')),
+  '4.0.0_best_int'
+);
+
+const ILEGIBLE = { ok: true, ilegible: true, edad: null, fechaNac: null };
+
+function esImagenLegible(rutaArchivo) {
+  const cabecera = Buffer.alloc(8);
+  const fd = fs.openSync(rutaArchivo, 'r');
+  try { fs.readSync(fd, cabecera, 0, 8, 0); } finally { fs.closeSync(fd); }
+  const esJpeg = cabecera[0] === 0xff && cabecera[1] === 0xd8 && cabecera[2] === 0xff;
+  const esPng  = cabecera.toString('hex', 0, 4) === '89504e47';
+  return esJpeg || esPng;
+}
+
 async function extraerTexto(rutaImagen) {
-  const { data: { text } } = await Tesseract.recognize(rutaImagen, 'spa', {
+  let errorWorker = null;
+  const worker = await Tesseract.createWorker('spa', 1, {
+    langPath: RUTA_IDIOMA,
+    cacheMethod: 'none',
+    gzip: true,
     logger: () => {},
+    // Sin esto, un error interno de Tesseract se lanza fuera de la promesa y cae el servidor
+    errorHandler: (err) => { errorWorker = err; },
   });
-  return text;
+
+  let temporizador;
+  try {
+    const limite = new Promise((_, rechazar) => {
+      temporizador = setTimeout(() => rechazar(new Error('OCR excedió el tiempo máximo')), TIEMPO_MAXIMO_MS);
+    });
+    const { data: { text } } = await Promise.race([worker.recognize(rutaImagen), limite]);
+    if (errorWorker) throw new Error(String(errorWorker));
+    return text;
+  } finally {
+    clearTimeout(temporizador);
+    worker.terminate().catch(() => {});
+  }
 }
 
 /**
@@ -24,13 +61,10 @@ async function extraerTexto(rutaImagen) {
 function extraerFechaNacimiento(texto) {
   const t = texto.toUpperCase();
 
-  // Formato DD/MM/AAAA o DD-MM-AAAA
   const regexNumerico = /\b(\d{1,2})[\/\-](\d{1,2})[\/\-](19\d{2}|20\d{2})\b/g;
-  // Formato DD MES AAAA (meses en español/abreviados)
   const meses = { ENE:1,FEB:2,MAR:3,ABR:4,MAY:5,JUN:6,JUL:7,AGO:8,SEP:9,OCT:10,NOV:11,DIC:12 };
   const regexTexto = /\b(\d{1,2})\s+(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|OCT|NOV|DIC)\s+(19\d{2}|20\d{2})\b/g;
 
-  // Intentar formato numérico
   let match;
   const candidatos = [];
 
@@ -43,7 +77,6 @@ function extraerFechaNacimiento(texto) {
     }
   }
 
-  // Intentar formato con mes en texto
   while ((match = regexTexto.exec(t)) !== null) {
     const dia = parseInt(match[1]);
     const mes = meses[match[2]];
@@ -58,9 +91,6 @@ function extraerFechaNacimiento(texto) {
   return candidatos[0];
 }
 
-/**
- * Calcula edad a partir de fecha de nacimiento
- */
 function calcularEdad(fechaNac) {
   const hoy = new Date();
   let edad = hoy.getFullYear() - fechaNac.getFullYear();
@@ -75,23 +105,18 @@ function calcularEdad(fechaNac) {
  */
 async function verificarCedula(rutaImagen) {
   try {
+    // PDFs y formatos raros no se pueden leer: van a revisión manual
+    if (!esImagenLegible(rutaImagen)) return ILEGIBLE;
+
     const texto = await extraerTexto(rutaImagen);
     const fechaNac = extraerFechaNacimiento(texto);
-
-    if (!fechaNac) {
-      return { ok: true, ilegible: true, edad: null, fechaNac: null };
-    }
+    if (!fechaNac) return ILEGIBLE;
 
     const edad = calcularEdad(fechaNac);
-    return {
-      ok: edad >= EDAD_MINIMA,
-      ilegible: false,
-      edad,
-      fechaNac,
-    };
+    return { ok: edad >= EDAD_MINIMA, ilegible: false, edad, fechaNac };
   } catch (err) {
     console.error('[OCR] Error:', err.message);
-    return { ok: true, ilegible: true, edad: null, fechaNac: null };
+    return ILEGIBLE;
   }
 }
 
