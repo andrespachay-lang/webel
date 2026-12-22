@@ -36,7 +36,7 @@ const filtroArchivos = (req, file, cb) => {
 
 const subida = multer({
   storage: almacenamiento,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB máximo
+  limits: { fileSize: 15 * 1024 * 1024 }, // 15 MB máximo
   fileFilter: filtroArchivos,
 });
 
@@ -47,7 +47,7 @@ function recibirFoto(req, res, next) {
     console.warn('[Checkin] Foto rechazada:', err.code || err.message);
     return res.status(422).json({
       reintentarSinFoto: true,
-      motivo: err.code === 'LIMIT_FILE_SIZE' ? 'foto de más de 5 MB' : 'formato de foto no compatible',
+      motivo: err.code === 'LIMIT_FILE_SIZE' ? 'foto de más de 15 MB' : 'formato de foto no compatible',
     });
   });
 }

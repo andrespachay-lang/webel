@@ -138,18 +138,24 @@
   .fila-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 
   /* Subida de foto */
+  #g-foto { margin: 1.75rem 0; }
   .zona-archivo {
-    border: 2px dashed var(--linea);
-    border-radius: 8px;
-    padding: 2rem;
+    border: 2px dashed var(--sol);
+    border-radius: 12px;
+    padding: 2.5rem 1.5rem;
+    min-height: 240px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
     text-align: center;
     cursor: pointer;
     transition: all 0.3s;
     background: var(--crema);
   }
   .zona-archivo:hover, .zona-archivo.activo { border-color: var(--sol); background: rgba(212,165,116,0.05); }
-  .zona-archivo svg { width: 40px; height: 40px; color: var(--sol); margin: 0 auto 0.75rem; }
-  .zona-archivo p { font-size: 0.9rem; color: var(--carbon-suave); }
+  .zona-archivo svg { width: 64px; height: 64px; color: var(--sol); margin: 0 auto 1rem; }
+  .zona-archivo p { font-size: 1rem; line-height: 1.6; color: var(--carbon-suave); }
+  .zona-archivo p strong { font-size: 1.1rem; }
+  .vista-foto { display: none; max-width: 100%; max-height: 220px; border-radius: 8px; margin-bottom: 0.75rem; box-shadow: 0 2px 10px rgba(0,0,0,0.12); }
+  .zona-archivo.con-foto svg, .zona-archivo.con-foto p { display: none; }
   .zona-archivo p strong { color: var(--pacifico); }
   .zona-archivo input { display: none; }
   .archivo-nombre { font-size: 0.85rem; color: var(--pacifico); margin-top: 0.5rem; font-weight: 500; display: none; }
@@ -394,10 +400,10 @@
           </svg>
           <p><strong>Toca para subir foto</strong><br>Foto con buena luz y que se lean los datos</p>
           <input type="file" id="foto-cedula" accept="image/*,.pdf" onchange="manejarArchivo(event)" />
+          <img class="vista-foto" id="vista-foto" alt="Vista previa de tu cédula" />
           <div class="archivo-nombre" id="archivo-nombre"></div>
         </div>
         <span class="error-msg">Debes subir la foto de tu cédula o pasaporte</span>
-        <p style="font-size:0.8rem;color:var(--carbon-suave);margin-top:0.4rem;">¿No puedes subirla ahora? Continúa igual y muéstrala al llegar.</p>
       </div>
 
       <div class="grupo grupo-check" id="g-terminos">
@@ -496,7 +502,7 @@
 
 <script>
   const API = '';
-  const MAX_BYTES = 5 * 1024 * 1024;
+  const MAX_BYTES = 15 * 1024 * 1024;
 
   let pasoActual = 1;
   let fotoLista = null;       // foto ya reducida y convertida a JPG, lista para enviar
@@ -551,7 +557,8 @@
     const rechazar = (msg) => {
       fotoLista = null;
       evento.target.value = '';
-      zona.classList.remove('activo');
+      zona.classList.remove('activo', 'con-foto');
+      document.getElementById('vista-foto').style.display = 'none';
       nombreEl.textContent = '';
       nombreEl.style.display = 'none';
       mostrarError(msg);
@@ -566,21 +573,27 @@
     try {
       const esPdf = archivo.type === 'application/pdf' || /\.pdf$/i.test(archivo.name);
       if (esPdf) {
-        if (archivo.size > MAX_BYTES) return rechazar('El PDF pesa más de 5 MB. Prueba con una foto, o continúa sin ella y muéstrala al llegar.');
+        if (archivo.size > MAX_BYTES) return rechazar('El PDF pesa más de 15 MB. Mejor toma una foto de tu cédula.');
         fotoLista = archivo;
       } else {
         let jpg;
         try {
           jpg = await comprimirImagen(archivo);
         } catch (_) {
-          return rechazar('No pudimos abrir esa foto. Prueba con otra, o continúa sin foto y muéstrala al llegar.');
+          return rechazar('No pudimos abrir esa foto. Toma una nueva foto de tu cédula, con buena luz.');
         }
-        if (jpg.size > MAX_BYTES) return rechazar('La foto pesa demasiado. Prueba con otra, o continúa sin foto y muéstrala al llegar.');
+        if (jpg.size > MAX_BYTES) return rechazar('La foto pesa demasiado. Toma una nueva foto de tu cédula.');
         fotoLista = new File([jpg], 'cedula.jpg', { type: 'image/jpeg' });
       }
 
       zona.classList.add('activo');
-      nombreEl.textContent = `✔ ${archivo.name}`;
+      const vista = document.getElementById('vista-foto');
+      if (fotoLista.type === 'image/jpeg') {
+        vista.src = URL.createObjectURL(fotoLista);
+        vista.style.display = 'block';
+        zona.classList.add('con-foto');
+      }
+      nombreEl.textContent = `✔ ${archivo.name} · toca para cambiarla`;
       document.getElementById('g-foto').classList.remove('error');
     } finally {
       procesandoFoto = false;
@@ -611,6 +624,7 @@
     marcar('g-telefono',   !telefono);
     marcar('g-emergencia', !emergencia);
     marcar('g-correo',     !correo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo));
+    marcar('g-foto',       !fotoLista);
     marcar('g-terminos',   !acepta);
 
     if (procesandoFoto) { mostrarError('Espera un momento, estamos procesando tu foto.'); return; }
@@ -640,6 +654,7 @@
       d.contacto_emergencia && `Contacto de emergencia: ${d.contacto_emergencia}`,
       `Llegada: ${d.hora_llegada}`, d.fecha_salida && `Salida: ${d.fecha_salida}`, `Personas: ${d.personas}`,
       d.solicitudes && `Solicitudes: ${d.solicitudes}`,
+      'Te adjunto la foto de mi cédula.',
     ].filter(Boolean);
     return 'https://wa.me/593986721666?text=' + encodeURIComponent(lineas.join('\n'));
   }
@@ -659,7 +674,7 @@
   async function enviarCheckin() {
     if (procesandoFoto) { mostrarError('Espera un momento, estamos procesando tu foto.'); return; }
     const d = datosFormulario();
-    if (!d.nombre || !d.cedula || !d.telefono) { irAPaso(1); validarPaso1(); return; }
+    if (!d.nombre || !d.cedula || !d.telefono || !fotoLista) { irAPaso(1); validarPaso1(); return; }
 
     const btn = document.getElementById('btn-enviar');
     btn.disabled = true;
@@ -693,7 +708,7 @@
 
   function mostrarFallaConWhatsApp(d) {
     const el = document.getElementById('alerta-error');
-    el.textContent = 'No pudimos conectar con el hotel. Toca el botón para enviarnos tus datos por WhatsApp, ya van escritos:';
+    el.textContent = 'No pudimos conectar con el hotel. Toca el botón para enviarnos tus datos por WhatsApp (ya van escritos) y adjunta ahí la foto de tu cédula:';
     const enlace = document.createElement('a');
     enlace.href = enlaceWhatsAppConDatos(d);
     enlace.target = '_blank';

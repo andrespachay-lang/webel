@@ -160,7 +160,7 @@ app.use((req, res) => {
 app.use((err, req, res, _next) => {
   console.error('[Error]', err.message);
   if (err.code === 'LIMIT_FILE_SIZE') {
-    return res.status(413).json({ error: 'El archivo excede el tamaño máximo de 5 MB' });
+    return res.status(413).json({ error: 'El archivo excede el tamaño máximo de 15 MB' });
   }
   res.status(500).json({ error: process.env.NODE_ENV === 'production' ? 'Error interno del servidor' : err.message });
 });
