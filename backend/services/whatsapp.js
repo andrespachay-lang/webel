@@ -55,14 +55,18 @@ function mensajeNuevaReserva(reserva) {
   );
 }
 
-function mensajeCheckin(checkin, reserva) {
+function mensajeCheckin(checkin, reserva, verificacion) {
   return (
+    (verificacion && verificacion.alerta ? `⚠️ REVISAR: ${verificacion.texto}\n\n` : '') +
     `☀ CHECK-IN EN LÍNEA\n` +
     `Código: ${checkin.codigo_reserva}\n` +
-    `Huésped: ${checkin.nombre}\n` +
-    `Habitación: ${reserva.habitacion}\n` +
+    `Huésped: ${checkin.nombre} ${checkin.apellido}\n` +
+    `Teléfono: ${checkin.telefono}\n` +
+    (reserva.habitacion && reserva.habitacion !== '-' ? `Habitación: ${reserva.habitacion}\n` : '') +
     `Llegada estimada: ${checkin.hora_llegada}\n` +
+    (checkin.fecha_salida ? `Salida: ${checkin.fecha_salida}\n` : '') +
     `Personas: ${checkin.personas}` +
+    (verificacion && !verificacion.alerta ? `\nCédula: ${verificacion.texto}` : '') +
     (checkin.solicitudes ? `\nSolicitudes: ${checkin.solicitudes}` : '')
   );
 }

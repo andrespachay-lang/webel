@@ -397,6 +397,7 @@
           <div class="archivo-nombre" id="archivo-nombre"></div>
         </div>
         <span class="error-msg">Debes subir la foto de tu cédula o pasaporte</span>
+        <p style="font-size:0.8rem;color:var(--carbon-suave);margin-top:0.4rem;">¿No puedes subirla ahora? Continúa igual y muéstrala al llegar.</p>
       </div>
 
       <div class="grupo grupo-check" id="g-terminos">
@@ -443,7 +444,6 @@
       <div class="grupo" id="g-fecha-salida">
         <label>Fecha de salida</label>
         <input type="date" id="fecha-salida" />
-        <span class="error-msg">Elige una fecha de hoy en adelante</span>
       </div>
 
       <div class="grupo">
@@ -497,7 +497,6 @@
 <script>
   const API = '';
   const MAX_BYTES = 5 * 1024 * 1024;
-  const MSG_FALLA = 'No pudimos enviar tu check-in. Revisa tu conexión e inténtalo de nuevo, o escríbenos por WhatsApp.';
 
   let pasoActual = 1;
   let fotoLista = null;       // foto ya reducida y convertida a JPG, lista para enviar
@@ -567,16 +566,16 @@
     try {
       const esPdf = archivo.type === 'application/pdf' || /\.pdf$/i.test(archivo.name);
       if (esPdf) {
-        if (archivo.size > MAX_BYTES) return rechazar('El PDF pesa más de 5 MB. Mejor toma una foto de tu cédula.');
+        if (archivo.size > MAX_BYTES) return rechazar('El PDF pesa más de 5 MB. Prueba con una foto, o continúa sin ella y muéstrala al llegar.');
         fotoLista = archivo;
       } else {
         let jpg;
         try {
           jpg = await comprimirImagen(archivo);
         } catch (_) {
-          return rechazar('No pudimos abrir esa foto. Toma una nueva foto de tu cédula o elige otra imagen.');
+          return rechazar('No pudimos abrir esa foto. Prueba con otra, o continúa sin foto y muéstrala al llegar.');
         }
-        if (jpg.size > MAX_BYTES) return rechazar('La foto sigue pesando demasiado. Toma otra foto de tu cédula.');
+        if (jpg.size > MAX_BYTES) return rechazar('La foto pesa demasiado. Prueba con otra, o continúa sin foto y muéstrala al llegar.');
         fotoLista = new File([jpg], 'cedula.jpg', { type: 'image/jpeg' });
       }
 
@@ -597,7 +596,6 @@
     const telefono  = document.getElementById('telefono').value.trim();
     const emergencia = document.getElementById('contacto-emergencia').value.trim();
     const correo    = document.getElementById('correo').value.trim();
-    const foto      = fotoLista;
     const acepta    = document.getElementById('acepto-terminos').checked;
 
     let hayError = false;
@@ -613,7 +611,6 @@
     marcar('g-telefono',   !telefono);
     marcar('g-emergencia', !emergencia);
     marcar('g-correo',     !correo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo));
-    marcar('g-foto',       !foto);
     marcar('g-terminos',   !acepta);
 
     if (procesandoFoto) { mostrarError('Espera un momento, estamos procesando tu foto.'); return; }
@@ -622,93 +619,97 @@
   }
 
   // ── Enviar check-in ────────────────────────────────────────────────────────
+  function datosFormulario() {
+    const v = (id) => document.getElementById(id).value.trim();
+    const salida = v('fecha-salida');
+    return {
+      nombre: v('nombre'), apellido: v('apellido'), cedula: v('cedula'), direccion: v('direccion'),
+      telefono: v('telefono'), contacto_emergencia: v('contacto-emergencia'), correo: v('correo'),
+      hora_llegada: v('hora-llegada') || '15:00', personas: v('personas'), solicitudes: v('solicitudes'),
+      fecha_salida: salida && salida >= hoyLocal() ? salida : '',
+      acepto_terminos: document.getElementById('acepto-terminos').checked ? 'true' : 'false',
+    };
+  }
+
+  // Plan B: si el servidor no responde, los datos llegan por WhatsApp ya escritos
+  function enlaceWhatsAppConDatos(d) {
+    const lineas = [
+      'Hola, no pude completar el check-in en línea. Estos son mis datos:',
+      `Nombre: ${d.nombre} ${d.apellido}`, `Cédula/Pasaporte: ${d.cedula}`, `Teléfono: ${d.telefono}`,
+      d.correo && `Correo: ${d.correo}`, d.direccion && `Dirección: ${d.direccion}`,
+      d.contacto_emergencia && `Contacto de emergencia: ${d.contacto_emergencia}`,
+      `Llegada: ${d.hora_llegada}`, d.fecha_salida && `Salida: ${d.fecha_salida}`, `Personas: ${d.personas}`,
+      d.solicitudes && `Solicitudes: ${d.solicitudes}`,
+    ].filter(Boolean);
+    return 'https://wa.me/593986721666?text=' + encodeURIComponent(lineas.join('\n'));
+  }
+
+  async function enviarUnaVez(d, foto, fotoFallida) {
+    const formData = new FormData();
+    for (const [k, val] of Object.entries(d)) formData.append(k, val);
+    if (fotoFallida) formData.append('foto_fallida', fotoFallida);
+    if (foto) formData.append('foto_cedula', foto, foto.name || 'cedula.jpg');
+    const resp = await fetch(`${API}/api/checkin`, { method: 'POST', body: formData });
+    let datos = {};
+    try { datos = await resp.json(); } catch (_) {}
+    return { resp, datos };
+  }
+
+  // ── Enviar check-in: reintenta solo y, si la foto falla, lo manda sin ella ──
   async function enviarCheckin() {
-    const nombre     = document.getElementById('nombre').value.trim();
-    const apellido   = document.getElementById('apellido').value.trim();
-    const cedula     = document.getElementById('cedula').value.trim();
-    const direccion  = document.getElementById('direccion').value.trim();
-    const telefono   = document.getElementById('telefono').value.trim();
-    const emergencia = document.getElementById('contacto-emergencia').value.trim();
-    const correo     = document.getElementById('correo').value.trim();
-    const hora       = document.getElementById('hora-llegada').value;
-    const personas   = document.getElementById('personas').value;
-    const solicitudes = document.getElementById('solicitudes').value.trim();
-    const foto       = fotoLista;
-    const fechaSalida = document.getElementById('fecha-salida').value;
-    const acepta     = document.getElementById('acepto-terminos').checked;
-
-    // Verificar datos del paso 1 por si acaso
-    if (!nombre || !apellido || !cedula || !direccion || !telefono || !emergencia || !correo || !foto || !acepta) {
-      irAPaso(1);
-      validarPaso1();
-      return;
-    }
-
-    let hayError = false;
-    if (!hora) { document.getElementById('g-hora').classList.add('error'); hayError = true; }
-    else         document.getElementById('g-hora').classList.remove('error');
-    const salidaInvalida = fechaSalida && fechaSalida < hoyLocal();
-    document.getElementById('g-fecha-salida').classList.toggle('error', !!salidaInvalida);
-    if (salidaInvalida) hayError = true;
-    if (hayError) return;
+    if (procesandoFoto) { mostrarError('Espera un momento, estamos procesando tu foto.'); return; }
+    const d = datosFormulario();
+    if (!d.nombre || !d.cedula || !d.telefono) { irAPaso(1); validarPaso1(); return; }
 
     const btn = document.getElementById('btn-enviar');
     btn.disabled = true;
     btn.textContent = 'Enviando…';
     ocultarError();
 
-    try {
-      const formData = new FormData();
-      formData.append('nombre',              nombre);
-      formData.append('apellido',            apellido);
-      formData.append('cedula',              cedula);
-      formData.append('direccion',           direccion);
-      formData.append('telefono',            telefono);
-      formData.append('contacto_emergencia', emergencia);
-      formData.append('hora_llegada',        hora);
-      formData.append('personas',            personas);
-      formData.append('solicitudes',         solicitudes);
-      formData.append('acepto_terminos',     acepta ? 'true' : 'false');
-      formData.append('foto_cedula',         foto, foto.name || 'cedula.jpg');
-      formData.append('correo',              correo);
-      if (fechaSalida) formData.append('fecha_salida', fechaSalida);
+    let foto = fotoLista;
+    let fotoFallida = '';
+    const esperas = [0, 1500, 4000];
 
-      const resp = await fetch(`${API}/api/checkin`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      // Si el servidor responde algo que no es JSON (caída, tiempo agotado), no mostrar errores técnicos
-      let datos = {};
-      try { datos = await resp.json(); } catch (_) {}
-
-      if (!resp.ok) {
-        throw new Error(datos.error || MSG_FALLA);
-      }
-
-      document.getElementById('form-card').style.display = 'none';
-      document.getElementById('exito').classList.add('visible');
-
-    } catch (err) {
-      mostrarError(err instanceof TypeError ? MSG_FALLA : err.message, true);
-      btn.disabled = false;
-      btn.textContent = 'Completar check-in ☀';
+    for (let intento = 0; intento < esperas.length; intento++) {
+      if (esperas[intento]) await new Promise(r => setTimeout(r, esperas[intento]));
+      try {
+        const { resp, datos } = await enviarUnaVez(d, foto, fotoFallida);
+        if (resp.ok) {
+          document.getElementById('form-card').style.display = 'none';
+          document.getElementById('exito').classList.add('visible');
+          return;
+        }
+        if (datos.reintentarSinFoto && foto) { foto = null; fotoFallida = datos.motivo || 'foto rechazada'; intento--; continue; }
+        if (resp.status === 400 && datos.error) { mostrarError(datos.error); break; }
+      } catch (_) { /* sin conexión: se reintenta */ }
     }
+
+    if (!document.getElementById('alerta-error').classList.contains('visible')) {
+      mostrarFallaConWhatsApp(d);
+    }
+    btn.disabled = false;
+    btn.textContent = 'Completar check-in ☀';
+  }
+
+  function mostrarFallaConWhatsApp(d) {
+    const el = document.getElementById('alerta-error');
+    el.textContent = 'No pudimos conectar con el hotel. Toca el botón para enviarnos tus datos por WhatsApp, ya van escritos:';
+    const enlace = document.createElement('a');
+    enlace.href = enlaceWhatsAppConDatos(d);
+    enlace.target = '_blank';
+    enlace.rel = 'noopener';
+    enlace.textContent = 'Enviar mis datos por WhatsApp →';
+    enlace.style.cssText = 'display:inline-block;margin-top:0.75rem;background:#25D366;color:#fff;padding:0.7rem 1.1rem;border-radius:100px;font-weight:600;text-decoration:none;';
+    el.appendChild(document.createElement('br'));
+    el.appendChild(enlace);
+    el.classList.add('visible');
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
-  function mostrarError(msg, conWhatsApp = false) {
+  function mostrarError(msg) {
     const el = document.getElementById('alerta-error');
     el.textContent = msg;
-    if (conWhatsApp) {
-      const enlace = document.createElement('a');
-      enlace.href = 'https://wa.me/593986721666?text=' + encodeURIComponent('Hola, tengo un problema con el check-in en línea');
-      enlace.target = '_blank';
-      enlace.rel = 'noopener';
-      enlace.textContent = ' Escribir por WhatsApp →';
-      enlace.style.cssText = 'color:inherit;font-weight:600;text-decoration:underline;';
-      el.appendChild(enlace);
-    }
     el.classList.add('visible');
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }

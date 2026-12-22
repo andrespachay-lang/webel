@@ -40,137 +40,98 @@ const subida = multer({
   fileFilter: filtroArchivos,
 });
 
-// Errores de la subida con mensajes que el huésped entienda (antes salía "Error interno del servidor")
+// Si la foto no sirve, no se rechaza el check-in: la página lo reenvía sin foto
 function recibirFoto(req, res, next) {
   subida.single('foto_cedula')(req, res, (err) => {
     if (!err) return next();
     console.warn('[Checkin] Foto rechazada:', err.code || err.message);
-    if (err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(413).json({ error: 'La foto pesa más de 5 MB. Toma otra foto o elige una más liviana.' });
-    }
-    return res.status(400).json({ error: 'Formato de foto no compatible. Sube una foto JPG o PNG de tu cédula o pasaporte.' });
+    return res.status(422).json({
+      reintentarSinFoto: true,
+      motivo: err.code === 'LIMIT_FILE_SIZE' ? 'foto de más de 5 MB' : 'formato de foto no compatible',
+    });
   });
+}
+
+// Resultado de la verificación de edad, en palabras para el hotel
+function resumenVerificacion(v, fotoFallida) {
+  if (!v) return { alerta: true, texto: `Sin foto${fotoFallida ? ` (${fotoFallida})` : ''}: pedir cédula al llegar` };
+  if (v.ilegible) return { alerta: true, texto: 'No se pudo leer la fecha de nacimiento: revisar la foto' };
+  if (!v.ok) return { alerta: true, texto: `POSIBLE MENOR DE EDAD (${v.edad} años según la foto): verificar en recepción` };
+  return { alerta: false, texto: `Mayor de edad (${v.edad} años)` };
 }
 
 // ── POST /api/checkin ─────────────────────────────────────────────────────────
 router.post('/', recibirFoto, async (req, res) => {
   const db = req.app.get('db');
+  const b = req.body;
+  const texto = (v) => String(v ?? '').trim();
 
-  const {
-    codigo_reserva,
-    nombre,
-    apellido,
-    cedula,
-    direccion,
-    telefono,
-    contacto_emergencia,
-    hora_llegada,
-    personas,
-    solicitudes,
-    acepto_terminos,
-    correo,
-    fecha_salida,
-  } = req.body;
-
-  // ── Validación ───────────────────────────────────────────────────────────
-  const camposObligatorios = {
-    nombre, apellido, cedula, direccion, telefono,
-    contacto_emergencia, hora_llegada, personas,
-  };
-  for (const [campo, valor] of Object.entries(camposObligatorios)) {
-    if (!valor) {
-      return res.status(400).json({ error: `El campo "${campo}" es obligatorio` });
-    }
+  // Solo lo mínimo para saber quién es; todo lo demás se acepta como venga
+  if (!texto(b.nombre) || !texto(b.cedula) || !texto(b.telefono)) {
+    return res.status(400).json({ error: 'Necesitamos al menos tu nombre, cédula o pasaporte y teléfono.' });
   }
 
-  if (!req.file) {
-    return res.status(400).json({ error: 'Debes subir la foto de tu cédula o pasaporte' });
-  }
-
-  if (acepto_terminos !== 'true' && acepto_terminos !== '1') {
-    return res.status(400).json({ error: 'Debes aceptar las condiciones de la estancia para continuar' });
-  }
-
-  // Si no viene código, generar uno único para este check-in directo
-  const codigoFinal = codigo_reserva || `DIRECTO-${Date.now()}`;
-
-  // Buscar reserva si hay código; si no, usar objeto vacío
-  const reserva = (codigo_reserva &&
-    db.prepare(`SELECT * FROM reservas WHERE codigo = ? AND estado != 'cancelada'`).get(codigo_reserva))
+  const codigoFinal = texto(b.codigo_reserva) || `DIRECTO-${Date.now()}`;
+  const reserva = (b.codigo_reserva &&
+    db.prepare(`SELECT * FROM reservas WHERE codigo = ? AND estado != 'cancelada'`).get(b.codigo_reserva))
     || { habitacion: '-', fecha_entrada: '-', correo: null };
 
-  // ── Evitar check-in duplicado (solo si hay código de reserva) ────────────
-  if (codigo_reserva) {
-    const existente = db.prepare('SELECT id FROM checkins WHERE codigo_reserva = ?').get(codigoFinal);
-    if (existente) {
-      return res.status(409).json({ error: 'Ya existe un check-in registrado para esta reserva' });
-    }
+  // Un segundo envío de la misma reserva no es un error: el huésped ya está registrado
+  const existente = db.prepare('SELECT id FROM checkins WHERE codigo_reserva = ?').get(codigoFinal);
+  if (existente) {
+    return res.status(200).json({ mensaje: '¡Tu check-in ya estaba registrado!', codigo_reserva: codigoFinal });
   }
 
   const fotoCedula = req.file ? req.file.filename : null;
-  const numPersonas = parseInt(personas, 10);
+  const fechaSalida = /^\d{4}-\d{2}-\d{2}$/.test(texto(b.fecha_salida)) ? texto(b.fecha_salida) : null;
 
-  // ── Verificación OCR de cédula ───────────────────────────────────────────
-  const rutaFotoTemp = req.file ? path.join(__dirname, '../uploads/cedulas', req.file.filename) : null;
-  if (rutaFotoTemp) {
-    const verificacion = await ocr.verificarCedula(rutaFotoTemp);
-    if (!verificacion.ok && !verificacion.ilegible) {
-      console.warn(`[Checkin] Rechazado por edad (${verificacion.edad} años): ${nombre} ${apellido}`);
-      fs.unlinkSync(rutaFotoTemp);
-      return res.status(400).json({
-        error: `No se puede completar el check-in. La fecha de nacimiento detectada indica que no cumples con la edad mínima requerida (18 años).`,
-      });
-    }
-    if (verificacion.ilegible) {
-      whatsapp.enviarWhatsApp(
-        `⚠️ *Check-in requiere revisión manual*\n\nNo se pudo leer la fecha de nacimiento de la cédula de *${nombre} ${apellido}*.\n\nPor favor revisa la foto manualmente para verificar la edad.`
-      ).catch(e => console.error('[WA OCR alerta]', e.message));
-    }
-  }
-
-  // ── Guardar check-in ─────────────────────────────────────────────────────
   try {
     db.prepare(`
       INSERT INTO checkins (codigo_reserva, nombre, apellido, cedula, direccion, telefono, contacto_emergencia, hora_llegada, personas, solicitudes, foto_cedula, acepto_terminos, correo, fecha_salida)
       VALUES (@codigo_reserva, @nombre, @apellido, @cedula, @direccion, @telefono, @contacto_emergencia, @hora_llegada, @personas, @solicitudes, @foto_cedula, @acepto_terminos, @correo, @fecha_salida)
     `).run({
       codigo_reserva: codigoFinal,
-      nombre,
-      apellido,
-      cedula,
-      direccion,
-      telefono,
-      contacto_emergencia,
-      hora_llegada,
-      personas: numPersonas,
-      solicitudes: solicitudes || null,
+      nombre: texto(b.nombre),
+      apellido: texto(b.apellido),
+      cedula: texto(b.cedula),
+      direccion: texto(b.direccion),
+      telefono: texto(b.telefono),
+      contacto_emergencia: texto(b.contacto_emergencia),
+      hora_llegada: texto(b.hora_llegada) || '15:00',
+      personas: parseInt(b.personas, 10) || 1,
+      solicitudes: texto(b.solicitudes) || null,
       foto_cedula: fotoCedula,
-      acepto_terminos: 1,
-      correo: correo || null,
-      fecha_salida: fecha_salida || null,
+      acepto_terminos: b.acepto_terminos === 'true' || b.acepto_terminos === '1' ? 1 : 0,
+      correo: texto(b.correo) || null,
+      fecha_salida: fechaSalida,
     });
   } catch (err) {
     console.error('[Checkin] Error guardando:', err);
-    return res.status(500).json({ error: 'Error interno al guardar el check-in' });
+    return res.status(500).json({ error: 'No pudimos guardar tu check-in.' });
   }
 
   const checkin = db.prepare('SELECT * FROM checkins WHERE codigo_reserva = ?').get(codigoFinal);
-  const rutaFotoCedula = fotoCedula ? path.join(__dirname, '../uploads/cedulas', fotoCedula) : null;
+  console.log(`[Checkin] Registrado ${codigoFinal}: ${checkin.nombre} ${checkin.apellido}${fotoCedula ? '' : ' (sin foto)'}`);
 
-  // ── Notificaciones ───────────────────────────────────────────────────────
-  console.log(`[Checkin] Registrado ${codigoFinal}: ${nombre} ${apellido}`);
+  // El huésped recibe la respuesta ya; la verificación y los avisos siguen después
+  res.status(201).json({
+    mensaje: '¡Check-in registrado! El anfitrión ya tiene tu información.',
+    codigo_reserva: codigoFinal,
+    hora_llegada: checkin.hora_llegada,
+  });
+
   const correoHuesped = checkin.correo || reserva.correo;
   if (correoHuesped) {
     email.enviarConfirmacionCheckin(checkin, reserva, correoHuesped).catch(e => console.error('[Email checkin]', e.message));
   }
-  email.enviarNotificacionCheckinHotel(checkin, reserva, rutaFotoCedula).catch(e => console.error('[Email checkin hotel]', e.message));
-  whatsapp.enviarWhatsApp(whatsapp.mensajeCheckin(checkin, reserva)).catch(e => console.error('[WA checkin]', e.message));
 
-  return res.status(201).json({
-    mensaje: '¡Check-in registrado! El anfitrión ya tiene tu información.',
-    codigo_reserva: codigoFinal,
-    hora_llegada,
-  });
+  const rutaFoto = fotoCedula ? path.join(__dirname, '../uploads/cedulas', fotoCedula) : null;
+  const verificacion = rutaFoto ? await ocr.verificarCedula(rutaFoto) : null;
+  const resumen = resumenVerificacion(verificacion, texto(b.foto_fallida));
+  if (resumen.alerta) console.warn(`[Checkin] Revisar ${codigoFinal}: ${resumen.texto}`);
+
+  email.enviarNotificacionCheckinHotel(checkin, reserva, rutaFoto, resumen).catch(e => console.error('[Email checkin hotel]', e.message));
+  whatsapp.enviarWhatsApp(whatsapp.mensajeCheckin(checkin, reserva, resumen)).catch(e => console.error('[WA checkin]', e.message));
 });
 
 module.exports = router;

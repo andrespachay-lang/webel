@@ -206,11 +206,14 @@ async function enviarConfirmacionCheckin(checkin, reserva, destinatario) {
 }
 
 // ── Notificación interna de check-in al hotel (con foto de cédula) ────────────
-async function enviarNotificacionCheckinHotel(checkin, reserva, rutaFotoCedula = null) {
+async function enviarNotificacionCheckinHotel(checkin, reserva, rutaFotoCedula = null, verificacion = null) {
   const transporte = crearTransporte();
   const e = escaparHtml;
 
   const contenido = `
+    ${verificacion && verificacion.alerta
+      ? `<div style="background:#FDECEA;border:1px solid #F5B7B1;border-radius:6px;padding:14px 16px;margin-bottom:16px;color:#922B21;"><strong>⚠ Revisar:</strong> ${e(verificacion.texto)}</div>`
+      : ''}
     <p><strong>Nuevo check-in en línea registrado.</strong></p>
     <table class="tabla">
       <tr><td>Código</td><td>${e(checkin.codigo_reserva)}</td></tr>
@@ -224,7 +227,8 @@ async function enviarNotificacionCheckinHotel(checkin, reserva, rutaFotoCedula =
       ${filaSalida(checkin)}
       <tr><td>Hora estimada</td><td>${e(checkin.hora_llegada)}</td></tr>
       <tr><td>Personas</td><td>${e(checkin.personas)}</td></tr>
-      <tr><td>Condiciones de la estancia</td><td style="color:#27ae60;font-weight:600;">✔ Aceptadas</td></tr>
+      <tr><td>Condiciones de la estancia</td><td>${checkin.acepto_terminos ? '<span style="color:#27ae60;font-weight:600;">✔ Aceptadas</span>' : '<span style="color:#c0392b;">No marcadas: pedir firma al llegar</span>'}</td></tr>
+      ${verificacion ? `<tr><td>Verificación de cédula</td><td>${e(verificacion.texto)}</td></tr>` : ''}
       <tr><td>Foto de identificación</td><td>${rutaFotoCedula ? '✔ Adjunta en este correo' : 'No adjuntada'}</td></tr>
     </table>
     ${checkin.solicitudes ? `<p><strong>Solicitudes:</strong> ${e(checkin.solicitudes)}</p>` : ''}`;
@@ -240,7 +244,7 @@ async function enviarNotificacionCheckinHotel(checkin, reserva, rutaFotoCedula =
   await transporte.sendMail({
     from: `"Estación del Sol Sistema" <${process.env.EMAIL_USER}>`,
     to: process.env.EMAIL_USER,
-    subject: `🪪 Check-in ${checkin.codigo_reserva} — ${checkin.nombre} ${checkin.apellido}`,
+    subject: `${verificacion && verificacion.alerta ? '⚠ ' : ''}🪪 Check-in ${checkin.codigo_reserva} — ${checkin.nombre} ${checkin.apellido}`,
     html: plantillaBase(contenido),
     attachments: adjuntos,
   });
