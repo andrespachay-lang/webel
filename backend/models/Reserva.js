@@ -36,11 +36,9 @@ function crearTablaReservas(db) {
       subtotal         REAL    NOT NULL,
       iva              REAL    NOT NULL,
       total            REAL    NOT NULL,
-      estado            TEXT    NOT NULL DEFAULT 'pendiente_pago',
+      estado            TEXT    NOT NULL DEFAULT 'pendiente_confirmacion',
       mensaje_anfitrion TEXT,
       comprobante_pago  TEXT,
-      payphone_transaction_id TEXT,
-      payphone_status   TEXT,
       acepta_marketing  INTEGER NOT NULL DEFAULT 0,
       grupo_id          TEXT,
       creado_en         TEXT    NOT NULL DEFAULT (datetime('now'))
@@ -52,6 +50,8 @@ function crearTablaReservas(db) {
   const nuevas = {
     acepta_marketing: `ALTER TABLE reservas ADD COLUMN acepta_marketing INTEGER NOT NULL DEFAULT 0`,
     grupo_id:         `ALTER TABLE reservas ADD COLUMN grupo_id TEXT`,
+    detalles:         `ALTER TABLE reservas ADD COLUMN detalles TEXT`,
+    id_envio:         `ALTER TABLE reservas ADD COLUMN id_envio TEXT`,
   };
   for (const [columna, sql] of Object.entries(nuevas)) {
     if (!columnas.includes(columna)) db.exec(sql);
@@ -74,30 +74,42 @@ function generarCodigo(db) {
 }
 
 const DESCUENTO_TRANSFERENCIA = 0.05;
-const PRECIO_HABITACION_1_PERSONA = 25; // tarifa fija para huéspedes que reservan solos, en todas las habitaciones
+const PRECIO_MINIMO_NOCHE = 25; // tarifa de quien viaja solo; también es el mínimo por habitación
+const PRECIO_MASCOTA_NOCHE = 5;
 
-function calcularTotal(huespedes, fechaEntrada, fechaSalida, conDescuentoTransferencia = false) {
-  const entrada = new Date(fechaEntrada);
-  const salida  = new Date(fechaSalida);
-  const noches  = Math.round((salida - entrada) / (1000 * 60 * 60 * 24));
-  const subtotalBase = huespedes === 1
-    ? PRECIO_HABITACION_1_PERSONA * noches
-    : huespedes * noches * PRECIO_POR_PERSONA_NOCHE;
-  const subtotal = conDescuentoTransferencia
-    ? parseFloat((subtotalBase * (1 - DESCUENTO_TRANSFERENCIA)).toFixed(2))
-    : subtotalBase;
-  const iva      = parseFloat((subtotal * IVA).toFixed(2));
-  const total    = parseFloat((subtotal + iva).toFixed(2));
-  return { noches, subtotal, iva, total };
+// Una solicitud aparta la habitación este tiempo; después se libera si el hotel no la confirmó
+const HORAS_APARTADO = 24;
+const SQL_OCUPA = `(estado IN ('confirmada', 'pendiente')
+  OR (estado = 'pendiente_confirmacion' AND creado_en > datetime('now', '-${HORAS_APARTADO} hours')))`;
+
+const redondear = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+// Mismas reglas que calcularSubtotal() en frontend/index.html
+function calcularTotal({ adultos, edades = [], mascota = false }, fechaEntrada, fechaSalida) {
+  const noches = Math.round((new Date(fechaSalida) - new Date(fechaEntrada)) / 86400000);
+  let porNoche = adultos * PRECIO_POR_PERSONA_NOCHE;
+  let gratisUsado = false;
+  for (const edad of edades) {
+    if (edad !== null && edad <= 5 && !gratisUsado) gratisUsado = true;
+    else if (edad !== null && edad <= 10) porNoche += PRECIO_POR_PERSONA_NOCHE / 2;
+    else porNoche += PRECIO_POR_PERSONA_NOCHE;
+  }
+  porNoche = Math.max(PRECIO_MINIMO_NOCHE, porNoche) + (mascota ? PRECIO_MASCOTA_NOCHE : 0);
+  const subtotal = redondear(porNoche * noches);
+  const iva = redondear(subtotal * IVA);
+  return { noches, subtotal, iva, total: redondear(subtotal + iva) };
+}
+
+function totalConTransferencia(subtotal) {
+  return redondear(subtotal * (1 - DESCUENTO_TRANSFERENCIA) * (1 + IVA));
 }
 
 module.exports = {
   HABITACIONES,
-  PRECIO_POR_PERSONA_NOCHE,
-  PRECIO_HABITACION_1_PERSONA,
-  IVA,
-  DESCUENTO_TRANSFERENCIA,
+  HORAS_APARTADO,
+  SQL_OCUPA,
   crearTablaReservas,
   generarCodigo,
   calcularTotal,
+  totalConTransferencia,
 };

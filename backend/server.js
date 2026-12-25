@@ -39,14 +39,6 @@ db.pragma('foreign_keys = ON');
 
 crearTablaReservas(db);
 crearTablaCheckins(db);
-db.exec(`
-  CREATE TABLE IF NOT EXISTS datos_bancarios_log (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    correo       TEXT NOT NULL,
-    codigo_reserva TEXT,
-    enviado_en   TEXT NOT NULL
-  )
-`);
 app.set('db', db);
 
 console.log(`[DB] Base de datos iniciada en ${dbPath}`);
@@ -109,7 +101,7 @@ app.use('/uploads', soloAdmin, express.static(rutas.UPLOADS_DIR));
 // ── Rate limiting ─────────────────────────────────────────────────────────────
 const limiteGeneral = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutos
-  max: 100,
+  max: 300, // cada búsqueda de la portada consulta las 7 habitaciones
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Demasiadas peticiones, intenta en unos minutos' },
@@ -118,28 +110,19 @@ const limiteGeneral = rateLimit({
 const limiteReservas = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hora
   max: 10,
+  skip: (req) => req.method !== 'POST', // consultar disponibilidad no gasta el límite
   message: { error: 'Límite de reservas alcanzado desde esta IP' },
-});
-
-const limiteDatosBancarios = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hora
-  max: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Ya enviamos los datos varias veces. Intenta más tarde o escríbenos por WhatsApp.' },
 });
 
 app.use('/api', limiteGeneral);
 app.use('/api/reservas', limiteReservas);
-app.use('/api/enviar-datos-bancarios', limiteDatosBancarios);
 
 // ── Rutas ─────────────────────────────────────────────────────────────────────
 app.use('/api/reservas',            require('./routes/reservas'));
 app.use('/api/checkin',             require('./routes/checkin'));
 app.use('/api/admin',               require('./routes/admin'));
 app.use('/api/contacto',            require('./routes/contacto'));
-app.use('/api/webhook',             require('./routes/webhook'));
-app.use('/api/enviar-datos-bancarios', require('./routes/datosbancarios'));
+app.use('/api/gestion',             require('./routes/gestion'));
 
 // La llama una tarea programada de Hostinger cada 15 minutos; fuera de las 10:00 (Ecuador) no hace nada
 app.get('/api/recordatorios/checkout', async (req, res) => {
@@ -156,9 +139,6 @@ app.get('/api/recordatorios/checkout', async (req, res) => {
 app.get('/api/salud', (req, res) => {
   res.json({ estado: 'ok', hotel: 'Estación del Sol', timestamp: new Date().toISOString() });
 });
-
-// Ruta de disponibilidad (acceso directo desde el frontend)
-app.use('/api/disponibilidad', require('./routes/reservas'));
 
 // Cualquier otra ruta no existe: 404 real (antes devolvía la portada con código 200)
 app.use((req, res) => {

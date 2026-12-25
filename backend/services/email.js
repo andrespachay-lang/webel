@@ -3,6 +3,8 @@
  */
 
 const nodemailer = require('nodemailer');
+const { totalConTransferencia, HORAS_APARTADO } = require('../models/Reserva');
+const { numeroWhatsApp } = require('./enlaces');
 
 function crearTransporte() {
   return nodemailer.createTransport({
@@ -59,103 +61,112 @@ function plantillaBase(contenido) {
   </html>`;
 }
 
-// ── Correo de confirmación al huésped ─────────────────────────────────────────
-async function enviarConfirmacionHuesped(reserva) {
-  const transporte = crearTransporte();
-
-  const contenido = `
-    <p>Hola <strong>${reserva.nombre}</strong>,</p>
-    <p>¡Tu reserva en Estación del Sol está confirmada! Te esperamos con las puertas abiertas.</p>
-
-    <div class="caja-codigo">
-      <div style="font-size:0.75rem;letter-spacing:0.2em;text-transform:uppercase;color:#5A6C7D;margin-bottom:8px;">Código de reserva</div>
-      <div class="codigo">${reserva.codigo}</div>
-      <div style="font-size:0.8rem;color:#5A6C7D;margin-top:8px;">Guarda este código para tu check-in</div>
-    </div>
-
-    <table class="tabla">
-      <tr><td>Habitación</td><td>${reserva.habitacion}</td></tr>
-      <tr><td>Llegada</td><td>${formatearFecha(reserva.fecha_entrada)}</td></tr>
-      <tr><td>Salida</td><td>${formatearFecha(reserva.fecha_salida)}</td></tr>
-      <tr><td>Noches</td><td>${reserva.noches}</td></tr>
-      <tr><td>Huéspedes</td><td>${reserva.huespedes}</td></tr>
-      <tr><td>Subtotal</td><td>$${reserva.subtotal.toFixed(2)}</td></tr>
-      <tr><td>IVA (15%)</td><td>$${reserva.iva.toFixed(2)}</td></tr>
-      <tr class="total-fila"><td>Total</td><td>$${reserva.total.toFixed(2)}</td></tr>
-    </table>
-
-    <p style="font-size:0.85rem;color:#5A6C7D;">
-      Recuerda: el horario de <strong>check-in</strong> es a partir de las <strong>15:00</strong>
-      y el <strong>check-out</strong> hasta las <strong>12:00</strong> mediodía.
-    </p>
-
-    <p style="margin-top:24px;font-size:0.9rem;color:#5A6C7D;">
-      ¿Tienes preguntas? Escríbenos al
-      <a href="https://wa.me/593986721666" style="color:#D4A574;">+593 98 672 1666</a>
-      o a este correo. Con gusto te ayudamos.
-    </p>
-
-    <p style="margin-top:8px;">Agiliza tu llegada haciendo el check-in en línea:</p>
-    <a href="https://hotelestaciondelsol.com/checkin.html?codigo=${reserva.codigo}" class="btn">Hacer check-in en línea</a>`;
-
-  await transporte.sendMail({
-    from: `"Estación del Sol" <${process.env.EMAIL_USER}>`,
-    to: reserva.correo,
-    subject: `✔ Reserva confirmada ${reserva.codigo} — Estación del Sol`,
-    html: plantillaBase(contenido),
-  });
-}
-
-// ── Notificación interna al hotel ─────────────────────────────────────────────
-async function enviarNotificacionHotel(reserva, rutaComprobante = null) {
-  const transporte = crearTransporte();
-
-  const filaComprobante = reserva.comprobante_pago
-    ? `<tr><td>Comprobante</td><td style="color:#27ae60;font-weight:600;">✔ Adjunto en este correo</td></tr>`
-    : `<tr><td>Comprobante</td><td style="color:#e67e22;">Pendiente de envío</td></tr>`;
-
-  const contenido = `
-    <p><strong>Nueva reserva recibida.</strong></p>
-    <table class="tabla">
-      <tr><td>Código</td><td>${reserva.codigo}</td></tr>
-      <tr><td>Huésped</td><td>${reserva.nombre} ${reserva.apellido}</td></tr>
-      <tr><td>Cédula / Pasaporte</td><td>${reserva.cedula}</td></tr>
-      <tr><td>Correo</td><td>${reserva.correo}</td></tr>
-      <tr><td>Teléfono</td><td>${reserva.telefono}</td></tr>
-      <tr><td>País</td><td>${reserva.pais}</td></tr>
-      <tr><td>Habitación</td><td>${reserva.habitacion}</td></tr>
-      <tr><td>Llegada</td><td>${formatearFecha(reserva.fecha_entrada)}</td></tr>
-      <tr><td>Salida</td><td>${formatearFecha(reserva.fecha_salida)}</td></tr>
-      <tr><td>Noches</td><td>${reserva.noches}</td></tr>
-      <tr><td>Huéspedes</td><td>${reserva.huespedes}</td></tr>
-      <tr><td>Método de pago</td><td>${reserva.metodo_pago}</td></tr>
-      ${filaComprobante}
-      <tr class="total-fila"><td>Total</td><td>$${reserva.total.toFixed(2)}</td></tr>
-    </table>
-    ${reserva.mensaje_anfitrion ? `<p><strong>Mensaje del huésped:</strong> ${reserva.mensaje_anfitrion}</p>` : ''}`;
-
-  const adjuntos = [];
-  if (rutaComprobante) {
-    adjuntos.push({
-      path: rutaComprobante,
-      filename: `comprobante-${reserva.codigo}${require('path').extname(rutaComprobante)}`,
-    });
-  }
-
-  await transporte.sendMail({
-    from: `"Estación del Sol Sistema" <${process.env.EMAIL_USER}>`,
-    to: process.env.EMAIL_USER,
-    subject: `🏨 Nueva reserva ${reserva.codigo} — ${reserva.nombre} ${reserva.apellido}`,
-    html: plantillaBase(contenido),
-    attachments: adjuntos,
-  });
-}
-
-// ── Confirmación de check-in al huésped ───────────────────────────────────────
+// Lo que escribe el huésped va siempre escapado en los correos
 function escaparHtml(texto) {
   return String(texto ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// ── Reservas ──────────────────────────────────────────────────────────────────
+// Todas reciben la lista de habitaciones de una misma solicitud
+function tablaReserva(reservas) {
+  const e = escaparHtml;
+  const subtotal = reservas.reduce((s, r) => s + r.subtotal, 0);
+  const total    = reservas.reduce((s, r) => s + r.total, 0);
+  return `
+    <table class="tabla">
+      ${reservas.map(r => `
+      <tr><td>Habitación</td><td>${e(r.habitacion)}</td></tr>
+      <tr><td>Llegada</td><td>${formatearFecha(r.fecha_entrada)}</td></tr>
+      <tr><td>Salida</td><td>${formatearFecha(r.fecha_salida)} (${r.noches} ${r.noches === 1 ? 'noche' : 'noches'})</td></tr>
+      <tr><td>Huéspedes</td><td>${e(r.detalles || r.huespedes)}</td></tr>`).join('')}
+      <tr class="total-fila"><td>Total con IVA</td><td>$${total.toFixed(2)}</td></tr>
+      <tr><td>Pagando por transferencia (−5%)</td><td>$${totalConTransferencia(subtotal).toFixed(2)}</td></tr>
+    </table>`;
+}
+
+function codigoDestacado(codigo) {
+  return `
+    <div class="caja-codigo">
+      <div style="font-size:0.75rem;letter-spacing:0.2em;text-transform:uppercase;color:#5A6C7D;margin-bottom:8px;">Tu código</div>
+      <div class="codigo">${escaparHtml(codigo)}</div>
+    </div>`;
+}
+
+function datosBancarios() {
+  return [1, 2].filter(n => process.env[`BANCO_${n}_CUENTA`]).map(n => {
+    const v = (campo) => escaparHtml(process.env[`BANCO_${n}_${campo}`]);
+    return `
+      <div style="background:#F4ECDE;border-radius:6px;padding:1rem 1.2rem;margin-bottom:0.75rem;font-size:0.92rem;line-height:1.8;">
+        <strong style="color:#1B4965;">${v('NOMBRE')}</strong><br>
+        ${v('TIPO_CUENTA')} <strong>${v('CUENTA')}</strong><br>
+        ${v('TITULAR')} · C.I. ${v('CEDULA')}
+      </div>`;
+  }).join('');
+}
+
+// Al recibir la solicitud: todavía NO está confirmada
+async function enviarSolicitudHuesped(reservas) {
+  const r = reservas[0];
+  const bancos = datosBancarios();
+  await crearTransporte().sendMail({
+    from: `"Estación del Sol" <${process.env.EMAIL_USER}>`,
+    to: r.correo,
+    subject: `Recibimos tu solicitud ${r.grupo_id} — Estación del Sol`,
+    html: plantillaBase(`
+      <p>Hola <strong>${escaparHtml(r.nombre)}</strong>,</p>
+      <p>Recibimos tu solicitud de reserva. Te escribiremos por WhatsApp para confirmarla y coordinar el pago.</p>
+      ${codigoDestacado(r.grupo_id)}
+      ${tablaReserva(reservas)}
+      ${bancos ? `<p>Si prefieres pagar por transferencia, espera nuestra confirmación y usa cualquiera de estas cuentas. Luego envíanos el comprobante por WhatsApp.</p>${bancos}` : ''}
+      <a href="https://wa.me/593986721666?text=${encodeURIComponent(`Hola, escribo por mi solicitud ${r.grupo_id}`)}" class="btn">Escribir por WhatsApp</a>`),
+  });
+}
+
+// Cuando el hotel la confirma desde su enlace
+async function enviarConfirmacionHuesped(reservas) {
+  const r = reservas[0];
+  await crearTransporte().sendMail({
+    from: `"Estación del Sol" <${process.env.EMAIL_USER}>`,
+    to: r.correo,
+    subject: `✔ Reserva confirmada ${r.grupo_id} — Estación del Sol`,
+    html: plantillaBase(`
+      <p>Hola <strong>${escaparHtml(r.nombre)}</strong>,</p>
+      <p>¡Tu reserva en Estación del Sol está confirmada! Te esperamos con las puertas abiertas.</p>
+      ${codigoDestacado(r.grupo_id)}
+      ${tablaReserva(reservas)}
+      <p style="font-size:0.85rem;color:#5A6C7D;">
+        El <strong>check-in</strong> es a partir de las <strong>15:00</strong>
+        y el <strong>check-out</strong> hasta las <strong>12:00</strong> mediodía.
+      </p>
+      <p>Agiliza tu llegada haciendo el check-in en línea:</p>
+      <a href="https://hotelestaciondelsol.com/checkin.html" class="btn">Hacer check-in en línea</a>`),
+  });
+}
+
+async function enviarNotificacionHotel(reservas, urlGestion) {
+  const e = escaparHtml;
+  const r = reservas[0];
+  const aviso = {
+    from: `"Estación del Sol Sistema" <${process.env.EMAIL_USER}>`,
+    to: process.env.EMAIL_USER,
+    subject: `🏨 Nueva solicitud ${r.grupo_id} — ${r.nombre}`,
+    html: plantillaBase(`
+      <p><strong>Nueva solicitud de reserva.</strong> La habitación queda apartada ${HORAS_APARTADO} horas; si no la confirmas, se libera.</p>
+      ${urlGestion ? `<a href="${e(urlGestion)}" class="btn">Confirmar o rechazar</a>` : ''}
+      <table class="tabla">
+        <tr><td>Código</td><td>${e(r.grupo_id)}</td></tr>
+        <tr><td>Huésped</td><td>${e(r.nombre)}</td></tr>
+        <tr><td>WhatsApp</td><td><a href="https://wa.me/${numeroWhatsApp(r.telefono)}">${e(r.telefono)}</a></td></tr>
+        <tr><td>Correo</td><td>${e(r.correo || 'No dejó correo')}</td></tr>
+      </table>
+      ${tablaReserva(reservas)}
+      ${r.mensaje_anfitrion ? `<p><strong>Mensaje del huésped:</strong> ${e(r.mensaje_anfitrion)}</p>` : ''}`),
+  };
+  if (r.correo) aviso.replyTo = r.correo;
+  await crearTransporte().sendMail(aviso);
+}
+
+// ── Confirmación de check-in al huésped ───────────────────────────────────────
 // Filas de la reserva web; un check-in directo (sin reserva) no las tiene
 function filasReserva(reserva) {
   if (!reserva || reserva.habitacion === '-') return '';
@@ -250,64 +261,6 @@ async function enviarNotificacionCheckinHotel(checkin, reserva, rutaFotoCedula =
   });
 }
 
-// ── Correo con datos bancarios al huésped ─────────────────────────────────────
-async function enviarDatosBancarios({ correo, nombre, total, codigo }) {
-  const transporte = crearTransporte();
-
-  const banco1 = {
-    nombre:   process.env.BANCO_1_NOMBRE       || '',
-    tipo:     process.env.BANCO_1_TIPO_CUENTA  || '',
-    cuenta:   process.env.BANCO_1_CUENTA       || '',
-    titular:  process.env.BANCO_1_TITULAR      || '',
-    cedula:   process.env.BANCO_1_CEDULA       || '',
-  };
-  const banco2 = {
-    nombre:   process.env.BANCO_2_NOMBRE       || '',
-    tipo:     process.env.BANCO_2_TIPO_CUENTA  || '',
-    cuenta:   process.env.BANCO_2_CUENTA       || '',
-    titular:  process.env.BANCO_2_TITULAR      || '',
-    cedula:   process.env.BANCO_2_CEDULA       || '',
-  };
-
-  function blocoB(label, b) {
-    return `
-      <div style="background:#F4ECDE;border-radius:6px;padding:1.1rem 1.3rem;margin-bottom:0.85rem;font-size:0.92rem;line-height:1.9;">
-        <div style="font-weight:700;color:#1B4965;margin-bottom:0.4rem;">${label}</div>
-        <table style="border-collapse:collapse;width:100%;">
-          <tr><td style="color:#5A6C7D;width:40%;">Banco</td><td style="font-weight:600;color:#2C3E50;">${b.nombre}</td></tr>
-          <tr><td style="color:#5A6C7D;">Tipo de cuenta</td><td style="font-weight:600;color:#2C3E50;">${b.tipo}</td></tr>
-          <tr><td style="color:#5A6C7D;">Número</td><td style="font-weight:600;color:#2C3E50;">${b.cuenta}</td></tr>
-          <tr><td style="color:#5A6C7D;">Titular</td><td style="font-weight:600;color:#2C3E50;">${b.titular}</td></tr>
-          <tr><td style="color:#5A6C7D;">Cédula</td><td style="font-weight:600;color:#2C3E50;">${b.cedula}</td></tr>
-        </table>
-      </div>`;
-  }
-
-  const contenido = `
-    <p>Hola <strong>${nombre}</strong>,</p>
-    <p>Aquí tienes los datos para completar tu pago por transferencia bancaria
-       de tu reserva <strong>${codigo}</strong> por un total de <strong>$${Number(total).toFixed(2)}</strong>:</p>
-
-    ${blocoB('Opción 1', banco1)}
-    ${blocoB('Opción 2', banco2)}
-
-    <p style="font-size:0.85rem;color:#5A6C7D;margin-top:1rem;">
-      Una vez realizada la transferencia, vuelve al sitio y adjunta tu
-      comprobante para confirmar tu reserva. El hotel verificará el pago
-      y te enviará la confirmación final.
-    </p>
-    <p>¿Necesitas ayuda? Escríbenos al
-      <a href="https://wa.me/593986721666" style="color:#D4A574;">+593 98 672 1666</a>.
-    </p>`;
-
-  await transporte.sendMail({
-    from: `"Estación del Sol" <${process.env.EMAIL_USER}>`,
-    to: correo,
-    subject: `Datos para tu transferencia — Estación del Sol (${codigo})`,
-    html: plantillaBase(contenido),
-  });
-}
-
 // ── Correo de contacto al hotel ───────────────────────────────────────────────
 async function enviarMensajeContacto({ nombre, correo, mensaje }) {
   const transporte = crearTransporte();
@@ -318,10 +271,10 @@ async function enviarMensajeContacto({ nombre, correo, mensaje }) {
     replyTo: correo,
     subject: `📩 Mensaje de contacto de ${nombre}`,
     html: plantillaBase(`
-      <p><strong>Nombre:</strong> ${nombre}</p>
-      <p><strong>Correo:</strong> ${correo}</p>
+      <p><strong>Nombre:</strong> ${escaparHtml(nombre)}</p>
+      <p><strong>Correo:</strong> ${escaparHtml(correo)}</p>
       <p><strong>Mensaje:</strong></p>
-      <p>${mensaje}</p>
+      <p>${escaparHtml(mensaje)}</p>
     `),
   });
 }
@@ -367,11 +320,13 @@ async function enviarRecordatorioCheckout(checkin) {
 }
 
 module.exports = {
+  escaparHtml,
+  formatearFecha,
+  enviarSolicitudHuesped,
   enviarConfirmacionHuesped,
   enviarNotificacionHotel,
   enviarConfirmacionCheckin,
   enviarNotificacionCheckinHotel,
   enviarMensajeContacto,
-  enviarDatosBancarios,
   enviarRecordatorioCheckout,
 };

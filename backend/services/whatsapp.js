@@ -41,18 +41,18 @@ function enviarWhatsApp(mensaje) {
 
 // ── Mensajes predefinidos ──────────────────────────────────────────────────────
 
-function mensajeNuevaReserva(reserva) {
-  return (
-    `🏨 NUEVA RESERVA — Estación del Sol\n` +
-    `Código: ${reserva.codigo}\n` +
-    `Huésped: ${reserva.nombre} ${reserva.apellido}\n` +
-    `Habitación: ${reserva.habitacion}\n` +
-    `Llegada: ${reserva.fecha_entrada}\n` +
-    `Salida: ${reserva.fecha_salida}\n` +
-    `Huéspedes: ${reserva.huespedes}\n` +
-    `Total: $${reserva.total}\n` +
-    `Pago: ${reserva.metodo_pago}`
-  );
+function mensajeNuevaReserva(reservas, urlGestion) {
+  const r = reservas[0];
+  const total = reservas.reduce((s, f) => s + f.total, 0);
+  return [
+    '🏨 NUEVA SOLICITUD DE RESERVA',
+    `${r.nombre} · ${r.telefono}`,
+    ...reservas.map(f => `Hab. ${f.habitacion}: ${f.fecha_entrada} a ${f.fecha_salida} (${f.noches}n) · ${f.detalles}`),
+    `Total: $${total.toFixed(2)}`,
+    r.mensaje_anfitrion && `Mensaje: ${r.mensaje_anfitrion}`,
+    `Código: ${r.grupo_id}`,
+    urlGestion && `Confirmar o rechazar: ${urlGestion}`,
+  ].filter(Boolean).join('\n');
 }
 
 function mensajeCheckin(checkin, reserva, verificacion) {

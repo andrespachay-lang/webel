@@ -52,7 +52,7 @@
   "checkoutTime": "12:00",
   "priceRange": "$$",
   "currenciesAccepted": "USD",
-  "paymentAccepted": "Cash, Bank Transfer, PayPhone",
+  "paymentAccepted": "Cash, Bank Transfer",
   "amenityFeature": [
     { "@type": "LocationFeatureSpecification", "name": "Piscina", "value": true },
     { "@type": "LocationFeatureSpecification", "name": "Vista al mar", "value": true },
@@ -1437,7 +1437,7 @@
     border: 1px solid var(--arena);
     border-radius: 16px;
     box-shadow: 0 8px 40px rgba(27,73,101,0.18);
-    z-index: 9999;
+    z-index: 150; /* debajo de la ficha de habitación y la reserva: tapaba sus botones */
     padding: 1.75rem 2rem;
     animation: cookieIn 0.4s ease;
   }
@@ -1649,6 +1649,8 @@
     gap: 0.75rem;
     margin-bottom: 0.75rem;
   }
+  .modal-reserva-row > div { min-width: 0; }
+  .modal-reserva-row input[type="date"] { min-width: 0; padding-left: 0.6rem; padding-right: 0.4rem; }
   .modal-reserva-row label {
     display: block;
     font-size: 0.7rem;
@@ -1944,35 +1946,6 @@
     grid-template-columns: 1fr 1fr;
     gap: 1rem;
   }
-  .pay-methods {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.75rem;
-    margin-bottom: 1.5rem;
-  }
-  .pay-method {
-    padding: 1rem;
-    border: 1px solid var(--linea);
-    border-radius: 6px;
-    text-align: center;
-    transition: all 0.3s;
-    background: var(--crema);
-  }
-  .pay-method:hover { border-color: var(--sol); }
-  .pay-method.active {
-    border-color: var(--sol);
-    background: rgba(212, 165, 116, 0.1);
-  }
-  .pay-method strong {
-    display: block;
-    font-size: 0.95rem;
-    color: var(--carbon);
-    margin-bottom: 0.2rem;
-  }
-  .pay-method span {
-    font-size: 0.75rem;
-    color: var(--carbon-suave);
-  }
   .checkout-cta {
     display: flex; gap: 1rem; align-items: center;
     margin-top: 2rem;
@@ -2075,6 +2048,11 @@
   }
 
   /* Pantalla de confirmación */
+  .reserva-error { display: none; background: #FDECEA; color: #922B21; border-radius: 8px; padding: 0.85rem 1rem; font-size: 0.9rem; margin-top: 1rem; }
+  .reserva-error.show { display: block; }
+  .btn-whatsapp { display: inline-block; background: #1A7F42; color: #fff; padding: 0.9rem 1.6rem; border-radius: 100px; font-size: 0.95rem; font-weight: 600; }
+  .reserva-error .btn-whatsapp { margin-top: 0.75rem; }
+  .resumen-transferencia { color: #2e7d4f; font-weight: 600; margin-top: 0.75rem; }
   .confirmacion {
     display: none;
     text-align: center;
@@ -2167,28 +2145,15 @@
     .modal-gallery { min-height: 200px; max-height: 220px; flex-shrink: 0; }
     .modal-body { padding: 1.5rem; max-height: calc(95vh - 200px); }
     .checkout-body { grid-template-columns: 1fr; gap: 2rem; padding: 2rem 1.25rem; }
-    .checkout-resumen { position: relative; top: 0; order: -1; }
+    .checkout-resumen { position: relative; top: 0; }
     .checkout-progress { display: none; }
   }
   @media (max-width: 500px) {
     .foot-grid { grid-template-columns: 1fr; }
     .wa-btn { width: 54px; height: 54px; bottom: 1rem; right: 1rem; }
     .form-row { grid-template-columns: 1fr; }
-    .pay-methods { grid-template-columns: 1fr; }
   }
 
-  /* ── Zona de comprobante de transferencia ── */
-  .comprobante-zona {
-    border: 2px dashed var(--linea);
-    border-radius: 8px;
-    padding: 1.5rem;
-    text-align: center;
-    cursor: pointer;
-    transition: all 0.3s;
-    background: var(--crema);
-  }
-  .comprobante-zona:hover,
-  .comprobante-zona.cargado { border-color: var(--sol); background: rgba(212,165,116,0.06); }
 </style>
 </head>
 
@@ -2352,7 +2317,7 @@
   function ageRowHtml(idx, ei, edad) {
     let tagTexto = '', tagCls = 'hsv2-age-tag';
     if (edad !== null && !isNaN(edad)) {
-      if (edad<=5 && ei===0) { tagTexto='Gratis'; tagCls='hsv2-age-tag tag-gratis'; }
+      if (edad<=5 && habitaciones[idx].edades.findIndex(x => x !== null && x <= 5) === ei) { tagTexto='Gratis'; tagCls='hsv2-age-tag tag-gratis'; }
       else if (edad<=10) { tagTexto='50%'; tagCls='hsv2-age-tag tag-medio'; }
       else { tagTexto='100%'; tagCls='hsv2-age-tag tag-full'; }
     }
@@ -2548,7 +2513,7 @@
         if (seccion) seccion.scrollIntoView({behavior:'smooth'});
         return;
       }
-      mostrarCatalogoFiltrado(disponibles, ci, co, requerimientos);
+      mostrarCatalogoFiltrado(disponibles, ci, co, requerimientos, habitaciones);
     } finally {
       btn.disabled = false;
       btn.textContent = textoOriginal;
@@ -2984,11 +2949,8 @@
       <div class="checkout-step active" data-step="1">
         <span class="checkout-step-num">1</span> <span data-i18n="checkout_paso1">Datos</span>
       </div>
-      <div class="checkout-step" data-step="2">
-        <span class="checkout-step-num">2</span> <span data-i18n="checkout_paso2">Pago</span>
-      </div>
       <div class="checkout-step" data-step="3">
-        <span class="checkout-step-num">3</span> <span data-i18n="checkout_paso3">Confirmación</span>
+        <span class="checkout-step-num">2</span> <span data-i18n="checkout_paso3">Listo</span>
       </div>
     </div>
     <div style="font-size: 0.85rem; color: var(--carbon-suave);">Estación del Sol</div>
@@ -2997,54 +2959,28 @@
   <div class="checkout-body" id="checkout-body">
 
     <!-- PASO 1: DATOS -->
-    <div class="checkout-form" id="step-1">
+    <form class="checkout-form" id="step-1" novalidate onsubmit="event.preventDefault(); enviarReserva();">
       <h2 data-i18n="checkout_tus_datos">Tus <em>datos</em></h2>
-      <p data-i18n="checkout_datos_intro">Solo necesitamos lo esencial para tu reserva.</p>
+      <p data-i18n="checkout_datos_intro">Sin pagos en línea. Te escribimos por WhatsApp para confirmar y coordinar el pago.</p>
 
-      <div class="form-row">
-        <div class="form-group">
-          <label data-i18n="checkout_nombre">Nombre</label>
-          <input type="text" placeholder="Andrés" required>
-        </div>
-        <div class="form-group">
-          <label data-i18n="checkout_apellido">Apellido</label>
-          <input type="text" placeholder="Pérez" required>
-        </div>
-      </div>
-
-      <div class="form-row">
-        <div class="form-group">
-          <label data-i18n="checkout_cedula">Número de cédula / pasaporte</label>
-          <input type="text" placeholder="0912345678" required>
-        </div>
-        <div class="form-group">
-          <label data-i18n="checkout_pais">País</label>
-          <select>
-            <option data-i18n="opt_pais_ec">Ecuador</option>
-            <option data-i18n="opt_pais_co">Colombia</option>
-            <option data-i18n="opt_pais_pe">Perú</option>
-            <option data-i18n="opt_pais_us">Estados Unidos</option>
-            <option data-i18n="opt_pais_es">España</option>
-            <option data-i18n="opt_pais_otro">Otro</option>
-          </select>
-        </div>
+      <div class="form-group">
+        <label for="res-nombre" data-i18n="checkout_nombre">Nombre y apellido</label>
+        <input type="text" id="res-nombre" autocomplete="name" maxlength="120" required>
       </div>
 
       <div class="form-group">
-        <label data-i18n="checkout_correo">Correo electrónico</label>
-        <input type="email" id="checkout-correo" placeholder="tu@correo.com" required>
-      </div>
-
-      <div class="form-row">
-        <div class="form-group">
-          <label data-i18n="checkout_telefono">Teléfono / WhatsApp</label>
-          <input type="tel" placeholder="+593 99 999 9999" required>
-        </div>
+        <label for="res-telefono" data-i18n="checkout_telefono">WhatsApp</label>
+        <input type="tel" id="res-telefono" autocomplete="tel" placeholder="099 999 9999" maxlength="40" required>
       </div>
 
       <div class="form-group">
-        <label data-i18n="checkout_mensaje">Mensaje para el anfitrión (opcional)</label>
-        <textarea rows="3" data-i18n-placeholder="checkout_mensaje_placeholder" placeholder="Llegamos en la noche, ¿pueden dejarnos algo de cenar?"></textarea>
+        <label for="res-correo" data-i18n="checkout_correo">Correo electrónico (opcional)</label>
+        <input type="email" id="res-correo" autocomplete="email" maxlength="120">
+      </div>
+
+      <div class="form-group">
+        <label for="res-mensaje" data-i18n="checkout_mensaje">Mensaje para el anfitrión (opcional)</label>
+        <textarea id="res-mensaje" rows="2" maxlength="1000" data-i18n-placeholder="checkout_mensaje_placeholder" placeholder="Llegamos en la noche, ¿pueden dejarnos algo de cenar?"></textarea>
       </div>
 
       <div class="form-group" style="display:flex;align-items:flex-start;gap:0.6rem;">
@@ -3052,127 +2988,12 @@
         <label for="acepta-marketing" style="font-size:0.82rem;color:var(--carbon-suave);font-weight:400;" data-i18n="checkout_acepta_marketing">Quiero recibir promociones y novedades de Estación del Sol por correo.</label>
       </div>
 
-      <div class="checkout-cta">
-        <button class="btn-next" onclick="goToStep(2)" data-i18n="checkout_continuar_pago">Continuar al pago →</button>
-      </div>
-    </div>
-
-    <!-- PASO 2: PAGO -->
-    <div class="checkout-form" id="step-2" style="display:none;">
-      <h2 data-i18n="checkout_metodo_pago">Método de <em>pago</em></h2>
-      <p data-i18n="checkout_pago_intro">Elige cómo quieres pagar tu reserva.</p>
-
-      <div class="pay-methods">
-        <button class="pay-method active" onclick="selectPay(this)" data-metodo="PayPhone">
-          <strong>PayPhone</strong>
-          <span data-i18n="pago_payphone_desc">Pago en tu app · seguro</span>
-        </button>
-        <button class="pay-method" onclick="selectPay(this)" data-metodo="Transferencia">
-          <strong data-i18n="pago_transferencia">Transferencia</strong>
-          <span>Banco Pichincha / Guayaquil</span>
-          <span style="display:inline-block;margin-top:0.4rem;font-size:0.7rem;letter-spacing:0.05em;color:#2e7d4f;font-weight:600;" data-i18n="pago_transferencia_dto">−5% de descuento</span>
-        </button>
-      </div>
-
-      <p style="font-size:0.82rem;color:var(--carbon-suave);background:rgba(212,165,116,0.12);border:1px solid rgba(212,165,116,0.35);border-radius:8px;padding:0.7rem 1rem;margin-bottom:1.5rem;" data-i18n="recordatorio_transferencia">
-        💡 Recuerda: si pagas por <strong>transferencia</strong>, obtienes un <strong>5% de descuento</strong> en tu reserva.
-      </p>
-
-      <!-- Bloque PayPhone -->
-      <div id="bloque-payphone">
-        <div style="background:rgba(212,165,116,0.1);border:1px solid rgba(212,165,116,0.35);border-radius:8px;padding:1.25rem 1.5rem;margin-bottom:1.25rem;">
-          <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.75rem;">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--sol)" stroke-width="1.5"><rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="17" r="1" fill="var(--sol)" stroke="none"/></svg>
-            <strong style="color:var(--pacifico);font-size:0.95rem;" data-i18n="pp_como_funciona">Cómo funciona</strong>
-          </div>
-          <ol style="padding-left:1.25rem;font-size:0.88rem;color:var(--carbon-suave);line-height:1.8;">
-            <li data-i18n="pp_paso1">Haz clic en <strong style="color:var(--pacifico);">Confirmar reserva</strong></li>
-            <li data-i18n="pp_paso2">Recibirás una notificación en tu app <strong>PayPhone</strong></li>
-            <li data-i18n="pp_paso3">Aprueba el pago desde la app en segundos</li>
-            <li data-i18n="pp_paso4">Tu reserva queda confirmada automáticamente</li>
-          </ol>
-        </div>
-        <div class="form-group">
-          <label data-i18n="pp_numero_label">Tu número registrado en PayPhone</label>
-          <input type="tel" id="payphone-phone" data-i18n-placeholder="pp_numero_placeholder" placeholder="0984 111 222"
-            style="font-size:1.1rem;letter-spacing:0.05em;"
-            oninput="this.value=this.value.replace(/[^0-9]/g,'')">
-          <div style="font-size:0.75rem;color:var(--carbon-suave);margin-top:0.35rem;" data-i18n="pp_numero_hint">
-            Debe ser el número con el que creaste tu cuenta PayPhone
-          </div>
-        </div>
-      </div>
-
-      <!-- Bloque Transferencia -->
-      <div id="bloque-transferencia" style="display:none;">
-
-        <!-- Paso A: botón para recibir datos por correo -->
-        <div id="transf-paso-a">
-          <p style="font-size:0.88rem;color:var(--carbon-suave);margin-bottom:1rem;" data-i18n="transf_intro">
-            Te enviaremos los datos de las cuentas bancarias directamente a tu correo por seguridad.
-          </p>
-          <button type="button" id="btn-enviar-datos" onclick="enviarDatosBancarios()" style="width:100%;padding:0.85rem;background:var(--pacifico);color:#FAF6F0;border:none;border-radius:8px;font-size:0.9rem;letter-spacing:0.05em;cursor:pointer;text-transform:uppercase;font-weight:600;" data-i18n="transf_btn_enviar">
-            Enviarme los datos bancarios por correo
-          </button>
-          <div id="transf-enviando" style="display:none;text-align:center;padding:0.7rem;font-size:0.85rem;color:var(--carbon-suave);" data-i18n="transf_enviando">Enviando…</div>
-        </div>
-
-        <!-- Paso B: aparece tras envío exitoso -->
-        <div id="transf-paso-b" style="display:none;">
-          <div style="background:rgba(46,125,79,0.1);border:1px solid rgba(46,125,79,0.3);border-radius:8px;padding:1rem 1.25rem;margin-bottom:1.25rem;font-size:0.88rem;color:#2e7d4f;">
-            <strong>✔</strong> <span data-i18n="transf_enviado_msg">Te enviamos los datos a tu correo. Una vez transferido, adjunta tu comprobante aquí.</span>
-          </div>
-
-          <!-- Comprobante de transferencia -->
-          <div class="form-group" id="bloque-comprobante">
-            <label data-i18n="comprobante_label">Comprobante de transferencia</label>
-            <div class="comprobante-zona" id="comprobante-zona" onclick="document.getElementById('comprobante-input').click()">
-              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" style="display:block;margin:0 auto 0.6rem;color:var(--sol);">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="17 8 12 3 7 8"/>
-                <line x1="12" y1="3" x2="12" y2="15"/>
-              </svg>
-              <p style="font-size:0.85rem;color:var(--carbon-suave);margin:0;">
-                <strong style="color:var(--pacifico);" data-i18n="comprobante_toca">Toca para adjuntar comprobante</strong><br>
-                <span data-i18n="comprobante_formatos">JPG, PNG o PDF · máx. 2 MB</span>
-              </p>
-              <input type="file" id="comprobante-input" accept=".jpg,.jpeg,.png,.pdf" style="display:none;" onchange="mostrarComprobante(event)">
-            </div>
-            <div id="comprobante-nombre" style="font-size:0.82rem;color:var(--pacifico);margin-top:0.4rem;display:none;"></div>
-          </div>
-        </div>
-
-      </div><!-- /bloque-transferencia -->
+      <div class="reserva-error" id="reserva-error" role="alert"></div>
 
       <div class="checkout-cta">
-        <button class="btn-prev" onclick="goToStep(1)" data-i18n="checkout_atras">← Atrás</button>
-        <button class="btn-next" id="btn-confirmar" onclick="enviarReserva()" data-i18n="checkout_confirmar_reserva">Confirmar reserva</button>
+        <button type="submit" class="btn-next" id="btn-confirmar" data-i18n="checkout_confirmar_reserva">Enviar solicitud</button>
       </div>
-    </div>
-
-    <!-- ESPERA PAYPHONE (pantalla intermedia) -->
-    <div class="checkout-form" id="step-espera" style="display:none;">
-      <div style="text-align:center;padding:3rem 1rem;">
-        <div style="width:80px;height:80px;border:3px solid var(--sol);border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 2rem;animation:pulseRing 2s ease-in-out infinite;">
-          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--sol)" stroke-width="1.5">
-            <rect x="5" y="2" width="14" height="20" rx="2"/>
-            <circle cx="12" cy="17" r="1" fill="var(--sol)" stroke="none"/>
-            <path d="M9 7h6M9 11h4"/>
-          </svg>
-        </div>
-        <h2 style="font-family:var(--serif);font-weight:300;font-size:1.8rem;color:var(--pacifico);margin-bottom:0.75rem;" data-i18n="espera_titulo">
-          Esperando <em style="font-style:italic;">tu aprobación</em>
-        </h2>
-        <p style="color:var(--carbon-suave);margin-bottom:0.5rem;" data-i18n="espera_p1">Revisa tu app <strong>PayPhone</strong> y aprueba el pago.</p>
-        <p style="color:var(--carbon-suave);font-size:0.9rem;margin-bottom:2rem;" data-i18n="espera_codigo">Tu código de reserva: <strong id="codigo-espera" style="color:var(--pacifico);letter-spacing:0.1em;"></strong></p>
-        <div style="display:flex;align-items:center;justify-content:center;gap:0.5rem;color:var(--carbon-suave);font-size:0.85rem;" id="msg-espera">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation:spinSlow 1.5s linear infinite;flex-shrink:0">
-            <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
-          </svg>
-          <span data-i18n="espera_verificando">Verificando estado del pago…</span>
-        </div>
-      </div>
-    </div>
+    </form>
 
     <!-- PASO 3: CONFIRMACIÓN -->
     <div class="confirmacion" id="step-3">
@@ -3181,11 +3002,13 @@
           <path d="M20 6L9 17l-5-5"/>
         </svg>
       </div>
-      <h2 data-i18n="confirm_titulo">Reserva <em>confirmada</em></h2>
-      <p data-i18n="confirm_p1">Revisa tu correo — te enviamos todos los detalles.</p>
-      <p style="margin-bottom: 2rem;" data-i18n="confirm_p2">Te esperamos con las puertas abiertas.</p>
-      <div class="codigo" id="codigo-reserva">EDS-2026-0000</div>
+      <h2 data-i18n="confirm_titulo">Solicitud <em>recibida</em></h2>
+      <p data-i18n="confirm_p1">El hotel ya la tiene. Te escribiremos por WhatsApp para confirmarla y coordinar el pago.</p>
+      <div class="codigo" id="codigo-reserva"></div>
       <div>
+        <a class="btn-whatsapp" id="confirm-whatsapp" target="_blank" rel="noopener" data-i18n="confirm_whatsapp">Escribir al hotel por WhatsApp</a>
+      </div>
+      <div style="margin-top:1rem;">
         <button class="btn btn-primary" onclick="closeCheckout()" data-i18n="confirm_volver">Volver al inicio</button>
       </div>
     </div>
@@ -3203,7 +3026,6 @@
       <div class="resumen-linea" id="resumen-guests-linea"><span data-i18n="resumen_huespedes">Huéspedes</span><span id="resumen-guests">—</span></div>
       <div class="resumen-linea" id="resumen-noches-linea"><span data-i18n="resumen_noches">Noches</span><span id="resumen-noches">—</span></div>
       <div class="resumen-linea"><span id="resumen-precio-detail">—</span><span id="resumen-subtotal">—</span></div>
-      <div class="resumen-linea" id="resumen-descuento-linea" style="display:none;color:#2e7d4f;"><span data-i18n="resumen_descuento">Descuento transferencia (5%)</span><span id="resumen-descuento">—</span></div>
       <div class="resumen-linea"><span data-i18n="resumen_iva">IVA 15%</span><span id="resumen-iva">—</span></div>
 
       <div class="resumen-total">
@@ -3213,6 +3035,7 @@
           <small id="resumen-total-nota" data-i18n="resumen_total_nota">incl. IVA 15%</small>
         </span>
       </div>
+      <div class="resumen-linea resumen-transferencia"><span data-i18n="resumen_transferencia">Pagando por transferencia (−5%)</span><span id="resumen-transferencia">—</span></div>
     </aside>
 
   </div>
@@ -3338,6 +3161,7 @@ const i18n = {
     news_placeholder: 'Tu correo',
     news_boton: 'Inscribirme',
     news_gracias: '¡Gracias por suscribirte! Pronto recibirás noticias de Estación del Sol.',
+    news_error: 'No pudimos guardar tu correo. Inténtalo de nuevo o escríbenos por WhatsApp.',
     news_privacidad: 'Acepto la <a href="/privacy-policy.html" target="_blank">Política de Privacidad</a>',
     news_privacidad_link: 'Política de Privacidad',
 
@@ -3389,8 +3213,6 @@ const i18n = {
     modal_huesped_1: 'huésped',
     modal_huespedes_n: 'huéspedes',
     modal_detalle_total: '{precio} × {noches} {nochesLabel} + IVA 15%',
-    modal_detalle_precio_normal: '$20 × {g} {personas}',
-    modal_detalle_precio_individual: '$25 habitación individual',
     persona_singular: 'persona',
     persona_plural: 'personas',
     noche_singular: 'noche',
@@ -3414,90 +3236,42 @@ const i18n = {
     resumen_total_nota: 'incl. IVA 15%',
 
     checkout_paso1: 'Datos',
-    checkout_paso2: 'Pago',
-    checkout_paso3: 'Confirmación',
+    checkout_paso3: 'Listo',
     checkout_volver: 'Volver',
     checkout_tus_datos: 'Tus <em>datos</em>',
-    checkout_datos_intro: 'Solo necesitamos lo esencial para tu reserva.',
-    checkout_nombre: 'Nombre',
-    checkout_apellido: 'Apellido',
-    checkout_cedula: 'Número de cédula / pasaporte',
-    checkout_pais: 'País',
-    checkout_correo: 'Correo electrónico',
-    checkout_telefono: 'Teléfono / WhatsApp',
+    checkout_datos_intro: 'Sin pagos en línea. Te escribimos por WhatsApp para confirmar y coordinar el pago.',
+    checkout_nombre: 'Nombre y apellido',
+    checkout_correo: 'Correo electrónico (opcional)',
+    checkout_telefono: 'WhatsApp',
     checkout_mensaje: 'Mensaje para el anfitrión (opcional)',
     checkout_mensaje_placeholder: 'Llegamos en la noche, ¿pueden dejarnos algo de cenar?',
     checkout_acepta_marketing: 'Quiero recibir promociones y novedades de Estación del Sol por correo.',
-    checkout_continuar_pago: 'Continuar al pago →',
-    opt_pais_ec: 'Ecuador',
-    opt_pais_co: 'Colombia',
-    opt_pais_pe: 'Perú',
-    opt_pais_us: 'Estados Unidos',
-    opt_pais_es: 'España',
-    opt_pais_otro: 'Otro',
 
-    checkout_metodo_pago: 'Método de <em>pago</em>',
-    checkout_pago_intro: 'Elige cómo quieres pagar tu reserva.',
-    pago_payphone_desc: 'Pago en tu app · seguro',
-    pago_transferencia: 'Transferencia',
-    pago_transferencia_dto: '−5% de descuento',
-    recordatorio_transferencia: '💡 Recuerda: si pagas por <strong>transferencia</strong>, obtienes un <strong>5% de descuento</strong> en tu reserva.',
-    pp_como_funciona: 'Cómo funciona',
-    pp_paso1: 'Haz clic en <strong style="color:var(--pacifico);">Confirmar reserva</strong>',
-    pp_paso2: 'Recibirás una notificación en tu app <strong>PayPhone</strong>',
-    pp_paso3: 'Aprueba el pago desde la app en segundos',
-    pp_paso4: 'Tu reserva queda confirmada automáticamente',
-    pp_numero_label: 'Tu número registrado en PayPhone',
-    pp_numero_placeholder: '0984 111 222',
-    pp_numero_hint: 'Debe ser el número con el que creaste tu cuenta PayPhone',
 
-    transf_datos_titulo: 'Datos para transferencia',
-    transf_intro: 'Te enviaremos los datos de las cuentas bancarias directamente a tu correo por seguridad.',
-    transf_btn_enviar: 'Enviarme los datos bancarios por correo',
-    transf_enviando: 'Enviando…',
-    transf_enviado_msg: 'Te enviamos los datos a tu correo. Una vez transferido, adjunta tu comprobante aquí.',
-    transf_error_correo: 'Completa tu correo electrónico en el paso anterior.',
-    transf_banco: 'Banco:',
-    transf_tipo: 'Tipo:',
-    transf_numero: 'Número:',
-    transf_titular: 'Titular:',
-    transf_cedula: 'Cédula:',
-    transf_correo: 'Correo:',
-    comprobante_label: 'Comprobante de transferencia',
-    comprobante_toca: 'Toca para adjuntar comprobante',
-    comprobante_formatos: 'JPG, PNG o PDF · máx. 2 MB',
-    comprobante_max_size: 'El comprobante no puede superar 2 MB. Comprime la imagen e intenta de nuevo.',
 
-    checkout_atras: '← Atrás',
-    checkout_confirmar_reserva: 'Confirmar reserva',
-    checkout_procesando: 'Procesando…',
+    checkout_confirmar_reserva: 'Enviar solicitud',
+    checkout_procesando: 'Enviando…',
 
-    espera_titulo: 'Esperando <em style="font-style:italic;">tu aprobación</em>',
-    espera_p1: 'Revisa tu app <strong>PayPhone</strong> y aprueba el pago.',
-    espera_codigo: 'Tu código de reserva: <strong id="codigo-espera" style="color:var(--pacifico);letter-spacing:0.1em;"></strong>',
-    espera_verificando: 'Verificando estado del pago…',
-    espera_expiro: '⏱ El tiempo de espera expiró. <a href="#" onclick="closeCheckout();return false;" style="color:var(--sol)">Vuelve a intentarlo</a> o contáctanos.',
-    espera_rechazado: '❌ El pago fue {estado}. <a href="#" onclick="closeCheckout();return false;" style="color:var(--sol)">Intentar de nuevo</a>',
-    espera_estado_cancelado: 'cancelado',
-    espera_estado_rechazado: 'rechazado',
 
-    confirm_titulo: 'Reserva <em>confirmada</em>',
-    confirm_p1: 'Revisa tu correo — te enviamos todos los detalles.',
-    confirm_p2: 'Te esperamos con las puertas abiertas.',
+    confirm_titulo: 'Solicitud <em>recibida</em>',
+    confirm_p1: 'El hotel ya la tiene. Te escribiremos por WhatsApp para confirmarla y coordinar el pago.',
     confirm_volver: 'Volver al inicio',
+    confirm_whatsapp: 'Escribir al hotel por WhatsApp',
+    resumen_transferencia: 'Pagando por transferencia (−5%)',
+    precio_grupo: 'Adultos: {a}, niños: {n}',
+    precio_mascota: 'mascota',
+    error_datos: 'Escribe tu nombre y un número de WhatsApp válido.',
+    error_correo: 'El correo no parece válido. Corrígelo o déjalo vacío.',
+    error_envio: 'No pudimos enviar tu solicitud. Mándala por WhatsApp, ya va escrita:',
+    error_envio_btn: 'Enviar por WhatsApp',
 
     resumen_llegada: 'Llegada',
     resumen_salida: 'Salida',
     resumen_huespedes: 'Huéspedes',
     resumen_noches: 'Noches',
-    resumen_descuento: 'Descuento transferencia (5%)',
     resumen_iva: 'IVA 15%',
     resumen_total_label: 'Total',
 
-    alert_ingresa_telefono_payphone: 'Ingresa tu número de teléfono registrado en PayPhone',
-    alert_falta_campo: 'Falta el campo: {campo}',
-    alert_error_reserva: 'Error al procesar la reserva',
-    alert_error_conexion: 'No se pudo conectar con el servidor. Intenta de nuevo o contáctanos por WhatsApp.',
 
     hab_B5_nombre: 'Habitación Pacífico',
     hab_B5_descripcion: 'Habitación en el segundo piso del Bloque B, con vista directa al mar. Despertar aquí es escuchar las olas antes de abrir los ojos. Ideal para parejas o familias pequeñas.',
@@ -3616,6 +3390,7 @@ const i18n = {
     news_placeholder: 'Your email',
     news_boton: 'Enroll',
     news_gracias: 'Thanks for subscribing! You will soon receive news from Estación del Sol.',
+    news_error: 'We could not save your email. Try again or message us on WhatsApp.',
     news_privacidad: 'I accept the <a href="/privacy-policy.html" target="_blank">Privacy Policy</a>',
     news_privacidad_link: 'Privacy Policy',
 
@@ -3666,8 +3441,6 @@ const i18n = {
     modal_huesped_1: 'guest',
     modal_huespedes_n: 'guests',
     modal_detalle_total: '{precio} × {noches} {nochesLabel} + 15% VAT',
-    modal_detalle_precio_normal: '$20 × {g} {personas}',
-    modal_detalle_precio_individual: '$25 single room',
     persona_singular: 'person',
     persona_plural: 'people',
     noche_singular: 'night',
@@ -3691,90 +3464,42 @@ const i18n = {
     resumen_total_nota: 'incl. 15% VAT',
 
     checkout_paso1: 'Details',
-    checkout_paso2: 'Payment',
-    checkout_paso3: 'Confirmation',
+    checkout_paso3: 'Done',
     checkout_volver: 'Back',
     checkout_tus_datos: 'Your <em>details</em>',
-    checkout_datos_intro: 'We only need the essentials for your booking.',
-    checkout_nombre: 'First name',
-    checkout_apellido: 'Last name',
-    checkout_cedula: 'ID / passport number',
-    checkout_pais: 'Country',
-    checkout_correo: 'Email',
-    checkout_telefono: 'Phone / WhatsApp',
+    checkout_datos_intro: 'No online payment. We will message you on WhatsApp to confirm and arrange payment.',
+    checkout_nombre: 'Full name',
+    checkout_correo: 'Email (optional)',
+    checkout_telefono: 'WhatsApp (with country code)',
     checkout_mensaje: 'Message for the host (optional)',
     checkout_mensaje_placeholder: "We're arriving at night, could you leave us something for dinner?",
     checkout_acepta_marketing: "I'd like to receive promotions and news from Estación del Sol by email.",
-    checkout_continuar_pago: 'Continue to payment →',
-    opt_pais_ec: 'Ecuador',
-    opt_pais_co: 'Colombia',
-    opt_pais_pe: 'Peru',
-    opt_pais_us: 'United States',
-    opt_pais_es: 'Spain',
-    opt_pais_otro: 'Other',
 
-    checkout_metodo_pago: 'Payment <em>method</em>',
-    checkout_pago_intro: 'Choose how you\'d like to pay for your booking.',
-    pago_payphone_desc: 'Pay in your app · secure',
-    pago_transferencia: 'Bank transfer',
-    pago_transferencia_dto: '−5% discount',
-    recordatorio_transferencia: '💡 Remember: pay by <strong>bank transfer</strong> and get a <strong>5% discount</strong> on your reservation.',
-    pp_como_funciona: 'How it works',
-    pp_paso1: 'Click <strong style="color:var(--pacifico);">Confirm booking</strong>',
-    pp_paso2: 'You\'ll get a notification on your <strong>PayPhone</strong> app',
-    pp_paso3: 'Approve the payment from the app in seconds',
-    pp_paso4: 'Your booking is confirmed automatically',
-    pp_numero_label: 'Your number registered with PayPhone',
-    pp_numero_placeholder: '0984 111 222',
-    pp_numero_hint: 'Must be the number you used to create your PayPhone account',
 
-    transf_datos_titulo: 'Transfer details',
-    transf_intro: 'We\'ll send your bank account details directly to your email for security.',
-    transf_btn_enviar: 'Send me the bank details by email',
-    transf_enviando: 'Sending…',
-    transf_enviado_msg: 'We\'ve sent the details to your email. Once the transfer is done, attach your receipt here.',
-    transf_error_correo: 'Please fill in your email address in the previous step.',
-    transf_banco: 'Bank:',
-    transf_tipo: 'Type:',
-    transf_numero: 'Account number:',
-    transf_titular: 'Account holder:',
-    transf_cedula: 'ID number:',
-    transf_correo: 'Email:',
-    comprobante_label: 'Transfer receipt',
-    comprobante_toca: 'Tap to attach receipt',
-    comprobante_formatos: 'JPG, PNG or PDF · max. 2 MB',
-    comprobante_max_size: 'The receipt can\'t be larger than 2 MB. Compress the image and try again.',
 
-    checkout_atras: '← Back',
-    checkout_confirmar_reserva: 'Confirm booking',
-    checkout_procesando: 'Processing…',
+    checkout_confirmar_reserva: 'Send request',
+    checkout_procesando: 'Sending…',
 
-    espera_titulo: 'Waiting for <em style="font-style:italic;">your approval</em>',
-    espera_p1: 'Check your <strong>PayPhone</strong> app and approve the payment.',
-    espera_codigo: 'Your booking code: <strong id="codigo-espera" style="color:var(--pacifico);letter-spacing:0.1em;"></strong>',
-    espera_verificando: 'Checking payment status…',
-    espera_expiro: '⏱ The waiting time expired. <a href="#" onclick="closeCheckout();return false;" style="color:var(--sol)">Try again</a> or contact us.',
-    espera_rechazado: 'The payment was {estado}. <a href="#" onclick="closeCheckout();return false;" style="color:var(--sol)">Try again</a>',
-    espera_estado_cancelado: 'cancelled',
-    espera_estado_rechazado: 'declined',
 
-    confirm_titulo: 'Booking <em>confirmed</em>',
-    confirm_p1: "Check your email — we've sent you all the details.",
-    confirm_p2: 'We\'ll be waiting with the doors open.',
+    confirm_titulo: 'Request <em>received</em>',
+    confirm_p1: 'The hotel has it. We will message you on WhatsApp to confirm it and arrange payment.',
     confirm_volver: 'Back to home',
+    confirm_whatsapp: 'Message the hotel on WhatsApp',
+    resumen_transferencia: 'Paying by bank transfer (−5%)',
+    precio_grupo: 'Adults: {a}, children: {n}',
+    precio_mascota: 'pet',
+    error_datos: 'Enter your name and a valid WhatsApp number.',
+    error_correo: 'That email does not look valid. Fix it or leave it blank.',
+    error_envio: 'We could not send your request. Send it on WhatsApp, it is already written:',
+    error_envio_btn: 'Send on WhatsApp',
 
     resumen_llegada: 'Check-in',
     resumen_salida: 'Check-out',
     resumen_huespedes: 'Guests',
     resumen_noches: 'Nights',
-    resumen_descuento: 'Bank transfer discount (5%)',
     resumen_iva: '15% VAT',
     resumen_total_label: 'Total',
 
-    alert_ingresa_telefono_payphone: 'Enter your phone number registered with PayPhone',
-    alert_falta_campo: 'Missing field: {campo}',
-    alert_error_reserva: 'Error processing the booking',
-    alert_error_conexion: 'Could not connect to the server. Try again or contact us on WhatsApp.',
 
     hab_B5_nombre: 'Pacífico Room',
     hab_B5_descripcion: 'A room on the second floor of Block B, with a direct ocean view. Waking up here means hearing the waves before you even open your eyes. Ideal for couples or small families.',
@@ -3892,6 +3617,7 @@ const i18n = {
     news_placeholder: 'Ihre E-Mail',
     news_boton: 'Anmelden',
     news_gracias: 'Vielen Dank für Ihre Anmeldung! Sie erhalten bald Neuigkeiten von Estación del Sol.',
+    news_error: 'Ihre E-Mail konnte nicht gespeichert werden. Bitte erneut versuchen oder per WhatsApp schreiben.',
     news_privacidad: 'Ich akzeptiere die <a href="/privacy-policy.html" target="_blank">Datenschutzerklärung</a>',
     news_privacidad_link: 'Datenschutzerklärung',
 
@@ -3942,8 +3668,6 @@ const i18n = {
     modal_huesped_1: 'Gast',
     modal_huespedes_n: 'Gäste',
     modal_detalle_total: '{precio} × {noches} {nochesLabel} + 15% MwSt.',
-    modal_detalle_precio_normal: '20 $ × {g} {personas}',
-    modal_detalle_precio_individual: '25 $ Einzelzimmer',
     persona_singular: 'Person',
     persona_plural: 'Personen',
     noche_singular: 'Nacht',
@@ -3967,90 +3691,42 @@ const i18n = {
     resumen_total_nota: 'inkl. 15% MwSt.',
 
     checkout_paso1: 'Daten',
-    checkout_paso2: 'Zahlung',
-    checkout_paso3: 'Bestätigung',
+    checkout_paso3: 'Fertig',
     checkout_volver: 'Zurück',
     checkout_tus_datos: 'Ihre <em>Daten</em>',
-    checkout_datos_intro: 'Wir benötigen nur das Wesentliche für Ihre Buchung.',
-    checkout_nombre: 'Vorname',
-    checkout_apellido: 'Nachname',
-    checkout_cedula: 'Ausweis- / Passnummer',
-    checkout_pais: 'Land',
-    checkout_correo: 'E-Mail',
-    checkout_telefono: 'Telefon / WhatsApp',
+    checkout_datos_intro: 'Keine Online-Zahlung. Wir schreiben Ihnen per WhatsApp, um zu bestätigen und die Zahlung abzusprechen.',
+    checkout_nombre: 'Vor- und Nachname',
+    checkout_correo: 'E-Mail (optional)',
+    checkout_telefono: 'WhatsApp (mit Ländervorwahl)',
     checkout_mensaje: 'Nachricht an den Gastgeber (optional)',
     checkout_mensaje_placeholder: 'Wir kommen abends an – könnten Sie etwas Kleines zum Essen bereitstellen?',
     checkout_acepta_marketing: 'Ich möchte Angebote und Neuigkeiten von Estación del Sol per E-Mail erhalten.',
-    checkout_continuar_pago: 'Weiter zur Zahlung →',
-    opt_pais_ec: 'Ecuador',
-    opt_pais_co: 'Kolumbien',
-    opt_pais_pe: 'Peru',
-    opt_pais_us: 'Vereinigte Staaten',
-    opt_pais_es: 'Spanien',
-    opt_pais_otro: 'Sonstiges',
 
-    checkout_metodo_pago: '<em>Zahlungsmethode</em>',
-    checkout_pago_intro: 'Wählen Sie, wie Sie Ihre Buchung bezahlen möchten.',
-    pago_payphone_desc: 'In der App zahlen · sicher',
-    pago_transferencia: 'Banküberweisung',
-    pago_transferencia_dto: '−5% Rabatt',
-    recordatorio_transferencia: '💡 Hinweis: Zahlen Sie per <strong>Banküberweisung</strong> und erhalten Sie <strong>5% Rabatt</strong> auf Ihre Buchung.',
-    pp_como_funciona: 'So funktioniert es',
-    pp_paso1: 'Klicken Sie auf <strong style="color:var(--pacifico);">Buchung bestätigen</strong>',
-    pp_paso2: 'Sie erhalten eine Benachrichtigung in Ihrer <strong>PayPhone</strong>-App',
-    pp_paso3: 'Bestätigen Sie die Zahlung in der App in Sekunden',
-    pp_paso4: 'Ihre Buchung wird automatisch bestätigt',
-    pp_numero_label: 'Ihre bei PayPhone registrierte Nummer',
-    pp_numero_placeholder: '0984 111 222',
-    pp_numero_hint: 'Muss die Nummer sein, mit der Sie Ihr PayPhone-Konto erstellt haben',
 
-    transf_datos_titulo: 'Überweisungsdaten',
-    transf_intro: 'Wir senden Ihnen die Bankdaten aus Sicherheitsgründen direkt an Ihre E-Mail-Adresse.',
-    transf_btn_enviar: 'Bankdaten per E-Mail zusenden',
-    transf_enviando: 'Wird gesendet…',
-    transf_enviado_msg: 'Wir haben die Daten an Ihre E-Mail gesendet. Nach der Überweisung laden Sie hier Ihren Beleg hoch.',
-    transf_error_correo: 'Bitte geben Sie Ihre E-Mail-Adresse im vorherigen Schritt ein.',
-    transf_banco: 'Bank:',
-    transf_tipo: 'Kontotyp:',
-    transf_numero: 'Kontonummer:',
-    transf_titular: 'Kontoinhaber:',
-    transf_cedula: 'Ausweisnummer:',
-    transf_correo: 'E-Mail:',
-    comprobante_label: 'Überweisungsbeleg',
-    comprobante_toca: 'Tippen Sie, um den Beleg anzuhängen',
-    comprobante_formatos: 'JPG, PNG oder PDF · max. 2 MB',
-    comprobante_max_size: 'Der Beleg darf nicht größer als 2 MB sein. Bild komprimieren und erneut versuchen.',
 
-    checkout_atras: '← Zurück',
-    checkout_confirmar_reserva: 'Buchung bestätigen',
-    checkout_procesando: 'Wird verarbeitet…',
+    checkout_confirmar_reserva: 'Anfrage senden',
+    checkout_procesando: 'Wird gesendet…',
 
-    espera_titulo: 'Warten auf <em style="font-style:italic;">Ihre Freigabe</em>',
-    espera_p1: 'Öffnen Sie Ihre <strong>PayPhone</strong>-App und bestätigen Sie die Zahlung.',
-    espera_codigo: 'Ihr Buchungscode: <strong id="codigo-espera" style="color:var(--pacifico);letter-spacing:0.1em;"></strong>',
-    espera_verificando: 'Zahlungsstatus wird geprüft…',
-    espera_expiro: '⏱ Die Wartezeit ist abgelaufen. <a href="#" onclick="closeCheckout();return false;" style="color:var(--sol)">Erneut versuchen</a> oder kontaktieren Sie uns.',
-    espera_rechazado: 'Die Zahlung wurde {estado}. <a href="#" onclick="closeCheckout();return false;" style="color:var(--sol)">Erneut versuchen</a>',
-    espera_estado_cancelado: 'storniert',
-    espera_estado_rechazado: 'abgelehnt',
 
-    confirm_titulo: 'Buchung <em>bestätigt</em>',
-    confirm_p1: 'Überprüfen Sie Ihre E-Mail – wir haben Ihnen alle Details zugeschickt.',
-    confirm_p2: 'Wir erwarten Sie schon mit offenen Türen.',
+    confirm_titulo: 'Anfrage <em>erhalten</em>',
+    confirm_p1: 'Das Hotel hat sie erhalten. Wir schreiben Ihnen per WhatsApp, um sie zu bestätigen und die Zahlung abzusprechen.',
     confirm_volver: 'Zurück zur Startseite',
+    confirm_whatsapp: 'Dem Hotel per WhatsApp schreiben',
+    resumen_transferencia: 'Bei Zahlung per Überweisung (−5%)',
+    precio_grupo: 'Erwachsene: {a}, Kinder: {n}',
+    precio_mascota: 'Haustier',
+    error_datos: 'Geben Sie Ihren Namen und eine gültige WhatsApp-Nummer ein.',
+    error_correo: 'Die E-Mail scheint ungültig zu sein. Bitte korrigieren oder leer lassen.',
+    error_envio: 'Ihre Anfrage konnte nicht gesendet werden. Senden Sie sie per WhatsApp, der Text ist fertig:',
+    error_envio_btn: 'Per WhatsApp senden',
 
     resumen_llegada: 'Check-in',
     resumen_salida: 'Check-out',
     resumen_huespedes: 'Gäste',
     resumen_noches: 'Nächte',
-    resumen_descuento: 'Überweisungsrabatt (5%)',
     resumen_iva: '15% MwSt.',
     resumen_total_label: 'Gesamt',
 
-    alert_ingresa_telefono_payphone: 'Geben Sie Ihre bei PayPhone registrierte Nummer ein',
-    alert_falta_campo: 'Fehlendes Feld: {campo}',
-    alert_error_reserva: 'Fehler bei der Buchungsverarbeitung',
-    alert_error_conexion: 'Verbindung zum Server fehlgeschlagen. Versuchen Sie es erneut oder kontaktieren Sie uns auf WhatsApp.',
 
     hab_B5_nombre: 'Zimmer Pacífico',
     hab_B5_descripcion: 'Ein Zimmer im zweiten Stockwerk von Block B mit direktem Meerblick. Hier aufzuwachen bedeutet, die Wellen zu hören, noch bevor man die Augen öffnet. Ideal für Paare oder kleine Familien.',
@@ -4247,26 +3923,38 @@ function enviarCorreoPopup() {
     input && input.focus();
     return;
   }
-  // Reutiliza el mismo flujo que el newsletter (sin backend aún)
   const cta = document.querySelector('.promo-popup-cta');
-  if (cta) { cta.disabled = true; cta.textContent = '✔'; }
-  // Sincronizar con el campo del newsletter si existe
-  const newsInput = document.getElementById('newsletter-email');
-  if (newsInput) newsInput.value = correo;
-  setTimeout(() => {
-    cerrarPromoPopup();
-    alert(t('news_gracias'));
-  }, 600);
+  if (cta) cta.disabled = true;
+  suscribir(correo).then(ok => {
+    if (cta) cta.disabled = false;
+    if (ok) cerrarPromoPopup();
+  });
+}
+
+/* Las suscripciones llegan al correo del hotel por la misma vía que el formulario de contacto */
+async function suscribir(correo) {
+  let ok = false;
+  try {
+    const resp = await fetch('/api/contacto', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nombre: 'Suscripción web', correo, mensaje: 'Quiere recibir noticias y promociones.' }),
+    });
+    ok = resp.ok;
+  } catch { /* sin conexión */ }
+  alert(t(ok ? 'news_gracias' : 'news_error'));
+  return ok;
 }
 
 (function initPromoPopup() {
   if (sessionStorage.getItem('promoPopupVisto')) return;
-  const seccion = document.getElementById('habitaciones');
+  const seccion = document.getElementById('resenas'); // después de las habitaciones, para no taparlas
   if (!seccion) return;
   const obs = new IntersectionObserver((entries) => {
     if (entries[0].isIntersecting) {
       setTimeout(() => {
-        document.getElementById('promo-popup-overlay').classList.add('visible');
+        const reservando = pendingBusqueda || carrito.length || document.querySelector('#modal.open, #checkout.open');
+        if (!reservando) document.getElementById('promo-popup-overlay').classList.add('visible');
       }, 600);
       obs.disconnect();
     }
@@ -4295,11 +3983,10 @@ function aceptarCookies(tipo) {
 })();
 
 /* ═════════ NEWSLETTER ═════════ */
-document.getElementById('newsletter-form').addEventListener('submit', (e) => {
+document.getElementById('newsletter-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const form = e.target;
-  alert(t('news_gracias'));
-  form.reset();
+  if (await suscribir(document.getElementById('newsletter-email').value.trim())) form.reset();
 });
 
 /* ═════════ HERO — SLIDES ═════════ */
@@ -4562,8 +4249,8 @@ async function buscarHabitacionesDisponibles(requerimientos, fechaEntrada, fecha
   return resultados.filter(Boolean);
 }
 
-function mostrarCatalogoFiltrado(disponibles, ci, co, requerimientos) {
-  pendingBusqueda = { ci, co, requerimientos };
+function mostrarCatalogoFiltrado(disponibles, ci, co, requerimientos, grupos) {
+  pendingBusqueda = { ci, co, grupos: grupos.map(g => ({ ...g, edades: [...g.edades] })) };
 
   document.querySelectorAll('.vista-grupo').forEach(grupo => { grupo.style.display = 'none'; });
 
@@ -4664,10 +4351,10 @@ function openModal(vista, id) {
   if (pendingBusqueda) {
     document.getElementById('m-checkin').value = pendingBusqueda.ci;
     document.getElementById('m-checkout').value = pendingBusqueda.co;
-    const mejor = pendingBusqueda.requerimientos
-      .filter(req => req <= h.capacidad)
-      .sort((a,b) => b-a)[0] || 1;
-    modalRoom.adultos = Math.min(mejor, h.capacidad);
+    const mejor = pendingBusqueda.grupos
+      .filter(g => g.adultos + g.ninos <= h.capacidad)
+      .sort((a, b) => (b.adultos + b.ninos) - (a.adultos + a.ninos))[0];
+    if (mejor) modalRoom = { ...mejor, edades: [...mejor.edades] };
   } else {
     const heroIn = document.getElementById('hsv2-checkin').value;
     const heroOut = document.getElementById('hsv2-checkout').value;
@@ -4700,7 +4387,7 @@ function modalRoomTotal() { return modalRoom.adultos + modalRoom.ninos; }
 function modalAgeRowHtml(ei, edad) {
   let tagTexto = '', tagCls = 'hsv2-age-tag';
   if (edad !== null && !isNaN(edad)) {
-    if (edad <= 5 && ei === 0) { tagTexto = 'Gratis'; tagCls = 'hsv2-age-tag tag-gratis'; }
+    if (edad <= 5 && modalRoom.edades.findIndex(x => x !== null && x <= 5) === ei) { tagTexto = 'Gratis'; tagCls = 'hsv2-age-tag tag-gratis'; }
     else if (edad <= 10) { tagTexto = '50%'; tagCls = 'hsv2-age-tag tag-medio'; }
     else { tagTexto = '100%'; tagCls = 'hsv2-age-tag tag-full'; }
   }
@@ -4779,11 +4466,13 @@ function modalCambiarEdad(ei, valor) {
   const edad = parseInt(valor);
   modalRoom.edades[ei] = isNaN(edad) ? null : edad;
   renderModalRoom(currentHab.capacidad);
+  updateModalTotal();
 }
 
 function modalTogglePet(cap) {
   modalRoom.mascota = !modalRoom.mascota;
   renderModalRoom(cap);
+  updateModalTotal();
 }
 
 function setGallery(i) {
@@ -4794,8 +4483,23 @@ function setGallery(i) {
   dots.forEach((d, idx) => d.classList.toggle('active', idx === i));
 }
 
-function calcularSubtotalHabitacion(huespedes, noches) {
-  return parseInt(huespedes) === 1 ? 25 * noches : huespedes * noches * 20;
+/* Mismas reglas que calcularTotal() en models/Reserva.js */
+function calcularSubtotal(room, noches) {
+  let porNoche = room.adultos * 20;
+  let gratisUsado = false;
+  for (const edad of room.edades) {
+    if (edad !== null && edad <= 5 && !gratisUsado) gratisUsado = true;
+    else if (edad !== null && edad <= 10) porNoche += 10;
+    else porNoche += 20;
+  }
+  return (Math.max(25, porNoche) + (room.mascota ? 5 : 0)) * noches;
+}
+
+function etiquetaPrecio(room) {
+  const base = room.ninos
+    ? t('precio_grupo', { a: room.adultos, n: room.ninos })
+    : room.adultos === 1 ? t('resumen_precio_individual') : t('resumen_precio_normal', { g: room.adultos });
+  return base + (room.mascota ? ` + ${t('precio_mascota')}` : '');
 }
 
 function updateModalTotal() {
@@ -4818,14 +4522,11 @@ function updateModalTotal() {
   }
 
   const noches = Math.round((co - ci) / 86400000);
-  const subtotal = calcularSubtotalHabitacion(g, noches) + (modalRoom.mascota ? 5 * noches : 0);
+  const subtotal = calcularSubtotal(modalRoom, noches);
   const iva = subtotal * 0.15;
   const total = subtotal + iva;
-  const precioLabel = g === 1
-    ? t('modal_detalle_precio_individual')
-    : t('modal_detalle_precio_normal', { g, personas: t('persona_plural') });
   document.getElementById('m-detalle').textContent = t('modal_detalle_total', {
-    precio: precioLabel, noches,
+    precio: etiquetaPrecio(modalRoom), noches,
     nochesLabel: noches === 1 ? t('noche_singular') : t('noche_plural')
   });
   const precioValorEl = document.getElementById('m-precio-valor');
@@ -4857,9 +4558,9 @@ function agregarAlCarrito() {
   }
 
   const noches = Math.round((new Date(co) - new Date(ci)) / 86400000);
-  const subtotal = calcularSubtotalHabitacion(g, noches);
+  const room = { ...modalRoom, edades: [...modalRoom.edades] };
 
-  carrito.push({ hab: currentHab, ci, co, guests: g, noches, subtotal });
+  carrito.push({ hab: currentHab, ci, co, guests: g, room, noches, subtotal: calcularSubtotal(room, noches) });
   renderCarritoFab();
   closeModal();
   abrirCarrito();
@@ -4909,35 +4610,27 @@ function cerrarCarrito() {
 
 /* ═════════ CHECKOUT ═════════ */
 let checkoutSubtotalBase = 0;
-let checkoutConMascota = false;
-let checkoutNoches = 0;
+let seleccion = [];        // habitaciones de esta solicitud: { hab, ci, co, room }
+let idEnvio = null;        // identifica el envío para que un reintento no cree dos solicitudes
 let modoGrupo = false;
-let carritoActivo = [];
 
-function recalcularResumen(metodo) {
+function recalcularResumen() {
   const subtotal = checkoutSubtotalBase;
-  const esTransferencia = metodo === 'Transferencia';
-  const descuento = esTransferencia ? subtotal * 0.05 : 0;
-  const baseConDescuento = subtotal - descuento;
-  const iva = baseConDescuento * 0.15;
-  const total = baseConDescuento + iva;
-
   document.getElementById('resumen-subtotal').textContent = `$${subtotal.toFixed(2)}`;
-  document.getElementById('resumen-descuento-linea').style.display = esTransferencia ? 'flex' : 'none';
-  if (esTransferencia) document.getElementById('resumen-descuento').textContent = `-$${descuento.toFixed(2)}`;
-  document.getElementById('resumen-iva').textContent = `$${iva.toFixed(2)}`;
-  document.getElementById('resumen-total').textContent = `$${total.toFixed(2)} USD`;
+  document.getElementById('resumen-iva').textContent = `$${(subtotal * 0.15).toFixed(2)}`;
+  document.getElementById('resumen-total').textContent = `$${(subtotal * 1.15).toFixed(2)} USD`;
+  document.getElementById('resumen-transferencia').textContent = `$${(subtotal * 0.95 * 1.15).toFixed(2)}`;
 }
 
 function iniciarCheckout() {
   const ci = document.getElementById('m-checkin').value;
   const co = document.getElementById('m-checkout').value;
   const g = document.getElementById('m-guests').value;
-  if (!iniciarCheckoutConDatos(currentHab, ci, co, g, modalRoom.mascota)) return;
+  if (!iniciarCheckoutConDatos(currentHab, ci, co, g, modalRoom)) return;
   closeModal();
 }
 
-function iniciarCheckoutConDatos(hab, ci, co, g, mascota) {
+function iniciarCheckoutConDatos(hab, ci, co, g, room) {
   if (!ci || !co || new Date(co) <= new Date(ci)) {
     alert(t('alert_fechas_invalidas'));
     return false;
@@ -4949,9 +4642,8 @@ function iniciarCheckoutConDatos(hab, ci, co, g, mascota) {
   currentHab = hab;
   modoGrupo = false;
   const noches = Math.round((new Date(co) - new Date(ci)) / 86400000);
-  checkoutConMascota = !!mascota;
-  checkoutNoches = noches;
-  checkoutSubtotalBase = calcularSubtotalHabitacion(parseInt(g), noches) + (checkoutConMascota ? 5 * noches : 0);
+  seleccion = [{ hab, ci, co, room: { ...room, edades: [...room.edades] } }];
+  checkoutSubtotalBase = calcularSubtotal(room, noches);
 
   mostrarResumenModoUnico();
 
@@ -4962,15 +4654,12 @@ function iniciarCheckoutConDatos(hab, ci, co, g, mascota) {
   const rci = document.getElementById('resumen-checkin');
   const rco = document.getElementById('resumen-checkout');
   const rg  = document.getElementById('resumen-guests');
-  rci.textContent = formatFecha(ci);  rci.dataset.raw = ci;
-  rco.textContent = formatFecha(co);  rco.dataset.raw = co;
-  rg.textContent  = `${g} ${g==1?t('persona_singular'):t('persona_plural')}`;  rg.dataset.raw = g;
+  rci.textContent = formatFecha(ci);
+  rco.textContent = formatFecha(co);
+  rg.textContent  = `${g} ${g==1?t('persona_singular'):t('persona_plural')}`;
   document.getElementById('resumen-noches').textContent = `${noches} ${noches==1?t('noche_singular'):t('noche_plural')}`;
-  const resumenPrecioLabel = parseInt(g) === 1
-    ? t('resumen_precio_individual')
-    : t('resumen_precio_normal', { g });
-  document.getElementById('resumen-precio-detail').textContent = t('resumen_precio_detail', { precio: resumenPrecioLabel, noches });
-  recalcularResumen(document.querySelector('.pay-method.active')?.dataset.metodo || 'PayPhone');
+  document.getElementById('resumen-precio-detail').textContent = t('resumen_precio_detail', { precio: etiquetaPrecio(room), noches });
+  recalcularResumen();
 
   document.getElementById('checkout').classList.add('open');
   document.body.style.overflow = 'hidden';
@@ -4998,14 +4687,13 @@ function iniciarCheckoutGrupo() {
   if (!carrito.length) return;
 
   modoGrupo = true;
-  carritoActivo = [...carrito];
+  seleccion = [...carrito];
 
-  const totalNoches = Math.max(...carritoActivo.map(i => i.noches));
-  checkoutSubtotalBase = carritoActivo.reduce((s, i) => s + i.subtotal, 0);
+  checkoutSubtotalBase = seleccion.reduce((s, i) => s + i.subtotal, 0);
 
   mostrarResumenModoGrupo();
 
-  document.getElementById('resumen-items').innerHTML = carritoActivo.map(item => `
+  document.getElementById('resumen-items').innerHTML = seleccion.map(item => `
     <div class="resumen-item-linea">
       <div>
         <strong>${habNombre(item.hab)} · ${item.hab.codigo}</strong>
@@ -5015,8 +4703,8 @@ function iniciarCheckoutGrupo() {
     </div>
   `).join('');
 
-  document.getElementById('resumen-precio-detail').textContent = t('carrito_subtotal_label', { n: carritoActivo.length });
-  recalcularResumen(document.querySelector('.pay-method.active')?.dataset.metodo || 'PayPhone');
+  document.getElementById('resumen-precio-detail').textContent = t('carrito_subtotal_label', { n: seleccion.length });
+  recalcularResumen();
 
   cerrarCarrito();
   document.getElementById('checkout').classList.add('open');
@@ -5025,7 +4713,7 @@ function iniciarCheckoutGrupo() {
 }
 
 function formatFecha(s) {
-  const d = new Date(s);
+  const d = new Date(`${s}T00:00:00`);
   const locale = idiomaActual === 'en' ? 'en-US' : idiomaActual === 'de' ? 'de-DE' : 'es-EC';
   return d.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
 }
@@ -5034,7 +4722,7 @@ function closeCheckout() {
   document.getElementById('checkout').classList.remove('open');
   document.body.style.overflow = '';
   modoGrupo = false;
-  carritoActivo = [];
+  seleccion = [];
   mostrarResumenModoUnico();
   goToStep(1);
 }
@@ -5042,7 +4730,6 @@ function closeCheckout() {
 function goToStep(n) {
   // Mostrar/ocultar pasos
   document.getElementById('step-1').style.display = n === 1 ? 'block' : 'none';
-  document.getElementById('step-2').style.display = n === 2 ? 'block' : 'none';
   document.getElementById('step-3').classList.toggle('show', n === 3);
   document.getElementById('resumen-aside').style.display = n === 3 ? 'none' : 'block';
 
@@ -5057,266 +4744,103 @@ function goToStep(n) {
     if (stepNum === n) el.classList.add('active');
   });
 
-  if (n === 3) {
-    // El código real se llena desde enviarReserva() al recibir respuesta del backend
+  if (n === 1) {
+    idEnvio = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    mostrarErrorReserva('');
   }
 
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function selectPay(el) {
-  document.querySelectorAll('.pay-method').forEach(x => x.classList.remove('active'));
-  el.classList.add('active');
-
-  const metodo = el.dataset.metodo || '';
-  document.getElementById('bloque-payphone').style.display      = metodo === 'PayPhone'      ? 'block' : 'none';
-  document.getElementById('bloque-transferencia').style.display = metodo === 'Transferencia' ? 'block' : 'none';
-
-  // Reset transferencia flow when switching methods
-  if (metodo === 'Transferencia') {
-    document.getElementById('transf-paso-a').style.display = 'block';
-    document.getElementById('transf-paso-b').style.display = 'none';
-    actualizarBtnConfirmar();
-  } else {
-    document.getElementById('btn-confirmar').disabled = false;
-  }
-
-  recalcularResumen(metodo);
-}
-
-function actualizarBtnConfirmar() {
-  const metodoActivo = document.querySelector('.pay-method.active')?.dataset.metodo || '';
-  if (metodoActivo !== 'Transferencia') { document.getElementById('btn-confirmar').disabled = false; return; }
-  const tieneComprobante = !!document.getElementById('comprobante-input')?.files[0];
-  const btn = document.getElementById('btn-confirmar');
-  btn.disabled = !tieneComprobante;
-  btn.style.opacity = tieneComprobante ? '' : '0.45';
-  btn.style.cursor  = tieneComprobante ? '' : 'not-allowed';
-}
-
-function mostrarComprobante(evento) {
-  const archivo = evento.target.files[0];
-  if (!archivo) return;
-  if (archivo.size > 2 * 1024 * 1024) {
-    alert(t('comprobante_max_size'));
-    evento.target.value = '';
-    return;
-  }
-  document.getElementById('comprobante-zona').classList.add('cargado');
-  const nombreEl = document.getElementById('comprobante-nombre');
-  nombreEl.textContent = `✔ ${archivo.name}`;
-  nombreEl.style.display = 'block';
-  actualizarBtnConfirmar();
-}
-
-async function enviarDatosBancarios() {
-  const correo = document.getElementById('checkout-correo')?.value?.trim()
-               || document.getElementById('correo')?.value?.trim()
-               || '';
-  if (!correo) {
-    alert(t('transf_error_correo') || 'Completa tu correo electrónico en el paso anterior.');
-    return;
-  }
-
-  const nombre = (document.querySelector('#step-1 input[placeholder="Andrés"]')?.value || '').trim();
-  const total  = document.getElementById('resumen-total')?.textContent?.replace(/[^0-9.]/g, '') || '0';
-  // código aún no existe (la reserva no se creó) — enviamos sin código por ahora
-  const codigoTemp = 'PENDIENTE';
-
-  const btnEnv  = document.getElementById('btn-enviar-datos');
-  const spinner = document.getElementById('transf-enviando');
-  btnEnv.disabled = true;
-  spinner.style.display = 'block';
-
-  try {
-    const resp = await fetch(`${API_BASE}/api/enviar-datos-bancarios`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ correo, nombre, total, codigo: codigoTemp }),
-    });
-    const datos = await resp.json();
-    if (!resp.ok) throw new Error(datos.error || 'Error al enviar');
-
-    document.getElementById('transf-paso-a').style.display = 'none';
-    document.getElementById('transf-paso-b').style.display = 'block';
-    actualizarBtnConfirmar();
-  } catch (err) {
-    alert(err.message);
-    btnEnv.disabled = false;
-    spinner.style.display = 'none';
-  }
-}
-
-/* ═════════ POLLING — espera confirmación PayPhone ═════════ */
-let pollingTimer = null;
-
-async function iniciarPolling(codigo) {
-  // Muestra pantalla de espera
-  document.getElementById('step-2').style.display       = 'none';
-  document.getElementById('step-espera').style.display  = 'block';
-  document.getElementById('codigo-espera').textContent  = codigo;
-
-  let intentos = 0;
-  const MAX    = 120; // 10 minutos (cada 5 s)
-
-  pollingTimer = setInterval(async () => {
-    intentos++;
-    if (intentos > MAX) {
-      clearInterval(pollingTimer);
-      document.getElementById('msg-espera').innerHTML = t('espera_expiro');
-      return;
-    }
-
-    try {
-      const resp  = await fetch(`${API_BASE}/api/reservas/${codigo}/estado`);
-      const datos = await resp.json();
-
-      if (datos.estado === 'confirmada') {
-        clearInterval(pollingTimer);
-        document.getElementById('codigo-reserva').textContent = codigo;
-        document.getElementById('step-espera').style.display  = 'none';
-        document.getElementById('step-3').classList.add('show');
-        document.getElementById('resumen-aside').style.display = 'none';
-        document.getElementById('checkout-body').style.gridTemplateColumns = '1fr';
-        document.querySelectorAll('.checkout-step').forEach(s => {
-          s.classList.remove('active','done');
-          if (parseInt(s.dataset.step) < 3) s.classList.add('done');
-          if (parseInt(s.dataset.step) === 3) s.classList.add('active');
-        });
-      } else if (datos.estado === 'cancelada' || datos.estado === 'error_pago') {
-        clearInterval(pollingTimer);
-        document.getElementById('msg-espera').innerHTML = '❌ ' + t('espera_rechazado', {
-          estado: datos.estado === 'cancelada' ? t('espera_estado_cancelado') : t('espera_estado_rechazado')
-        });
-      }
-      // Si sigue en pendiente_pago, seguimos esperando
-    } catch { /* red — seguir intentando */ }
-  }, 5000);
-}
-
 /* ═════════ API BASE ═════════ */
 const API_BASE = ''; // mismo servidor; cambiar a 'http://localhost:3000' en desarrollo local
 
-/* ═════════ ENVIAR RESERVA AL BACKEND ═════════ */
+/* ═════════ ENVIAR SOLICITUD ═════════ */
+function mostrarErrorReserva(mensaje, urlWhatsApp) {
+  const el = document.getElementById('reserva-error');
+  el.textContent = mensaje;
+  el.classList.toggle('show', !!mensaje);
+  if (urlWhatsApp) {
+    const enlace = document.createElement('a');
+    enlace.className = 'btn-whatsapp';
+    enlace.href = urlWhatsApp;
+    enlace.target = '_blank';
+    enlace.rel = 'noopener';
+    enlace.textContent = t('error_envio_btn');
+    el.append(document.createElement('br'), enlace);
+  }
+  if (mensaje) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+/* Mensaje para el hotel: siempre en español, sin importar el idioma del huésped */
+function enlaceWhatsAppReserva(d, codigo) {
+  const total = checkoutSubtotalBase * 1.15;
+  const lineas = [
+    codigo ? `Hola, acabo de enviar la solicitud ${codigo} desde la web.` : 'Hola, quiero reservar en Estación del Sol:',
+    `Nombre: ${d.nombre}`,
+    ...d.items.map(i => {
+      const personas = [`${i.adultos} ${i.adultos === 1 ? 'adulto' : 'adultos'}`];
+      if (i.edades.length) personas.push(`${i.edades.length} ${i.edades.length === 1 ? 'niño' : 'niños'} (edades: ${i.edades.map(e => e ?? '?').join(', ')})`);
+      if (i.mascota) personas.push('mascota');
+      return `Habitación ${i.habitacion}: del ${i.fecha_entrada} al ${i.fecha_salida}, ${personas.join(' + ')}`;
+    }),
+    `Total: $${total.toFixed(2)}`,
+  ];
+  if (!codigo) lineas.push(`WhatsApp: ${d.telefono}`);
+  if (d.mensaje) lineas.push(`Mensaje: ${d.mensaje}`);
+  return 'https://wa.me/593986721666?text=' + encodeURIComponent(lineas.join('\n'));
+}
+
 async function enviarReserva() {
+  const v = (id) => document.getElementById(id).value.trim();
+  const datos = {
+    id_envio: idEnvio,
+    nombre: v('res-nombre'),
+    telefono: v('res-telefono'),
+    correo: v('res-correo'),
+    mensaje: v('res-mensaje'),
+    acepta_marketing: document.getElementById('acepta-marketing').checked,
+    items: seleccion.map(s => ({
+      habitacion: s.hab.id, fecha_entrada: s.ci, fecha_salida: s.co,
+      adultos: s.room.adultos, edades: s.room.edades, mascota: s.room.mascota,
+    })),
+  };
+  if (!datos.nombre || datos.telefono.replace(/\D/g, '').length < 7) return mostrarErrorReserva(t('error_datos'));
+  if (datos.correo && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(datos.correo)) return mostrarErrorReserva(t('error_correo'));
+
   const btn = document.getElementById('btn-confirmar');
   btn.disabled = true;
   btn.textContent = t('checkout_procesando');
+  mostrarErrorReserva('');
 
-  // Recolectar datos del formulario
-  const campos = document.querySelectorAll('#step-1 input, #step-1 select, #step-2 input, #step-2 select');
-  const datos = {};
-  campos.forEach(c => {
-    if (c.name) datos[c.name] = c.value;
-  });
-
-  // Datos del checkout (habitación y fechas están en currentHab y en el modal)
-  const checkin  = document.getElementById('resumen-checkin').dataset.raw  || '';
-  const checkout = document.getElementById('resumen-checkout').dataset.raw || '';
-  const guests   = document.getElementById('resumen-guests').dataset.raw   || '1';
-  const metodoPago = document.querySelector('.pay-method.active')?.dataset.metodo || 'PayPhone';
-  // Si es PayPhone, el teléfono de cobro es el que ingresó en el campo específico
-  const telefonoPayphone = document.getElementById('payphone-phone')?.value?.trim();
-  if (metodoPago === 'PayPhone' && !telefonoPayphone) {
-    alert(t('alert_ingresa_telefono_payphone'));
-    btn.disabled = false;
-    btn.textContent = t('checkout_confirmar_reserva');
-    return;
+  let error = '';
+  for (const espera of [0, 1500, 4000]) {
+    if (espera) await new Promise(r => setTimeout(r, espera));
+    try {
+      const resp = await fetch(`${API_BASE}/api/reservas`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(datos),
+      });
+      const cuerpo = await resp.json().catch(() => ({}));
+      if (resp.ok && cuerpo.codigo) {
+        document.getElementById('codigo-reserva').textContent = cuerpo.codigo;
+        document.getElementById('confirm-whatsapp').href = enlaceWhatsAppReserva(datos, cuerpo.codigo);
+        if (modoGrupo) { carrito = []; renderCarritoFab(); }
+        goToStep(3);
+        error = null;
+        break;
+      }
+      // Fechas ocupadas o un dato mal escrito: reintentar no ayuda
+      if ((resp.status === 400 || resp.status === 409) && cuerpo.error) { error = cuerpo.error; break; }
+      if (resp.status === 429) break;
+    } catch { /* sin conexión: se reintenta */ }
   }
 
-  const datosHuesped = {
-    nombre:            document.querySelector('#step-1 input[placeholder="Andrés"]')?.value || '',
-    apellido:          document.querySelector('#step-1 input[placeholder="Pérez"]')?.value || '',
-    cedula:            document.querySelector('#step-1 input[placeholder="0912345678"]')?.value || '',
-    pais:              document.querySelector('#step-1 select')?.value || 'Ecuador',
-    correo:            document.getElementById('checkout-correo')?.value || '',
-    // Para PayPhone usamos el teléfono de la app; para otros, el del formulario
-    telefono:          metodoPago === 'PayPhone'
-                         ? (telefonoPayphone || document.querySelector('#step-1 input[type="tel"]')?.value || '')
-                         : (document.querySelector('#step-1 input[type="tel"]')?.value || ''),
-    metodo_pago:       metodoPago,
-    mensaje_anfitrion: document.querySelector('#step-1 textarea')?.value || '',
-    acepta_marketing:  document.getElementById('acepta-marketing')?.checked ? 'true' : 'false',
-  };
-
-  const cuerpo = modoGrupo
-    ? { ...datosHuesped }
-    : { habitacion: currentHab?.id || '', fecha_entrada: checkin, fecha_salida: checkout, huespedes: guests, ...datosHuesped };
-
-  // Validar campos mínimos antes de enviar
-  const requeridosComunes = ['nombre','apellido','cedula','pais','correo','telefono','metodo_pago'];
-  const requeridos = modoGrupo ? requeridosComunes : ['habitacion','fecha_entrada','fecha_salida','huespedes', ...requeridosComunes];
-  for (const campo of requeridos) {
-    if (!cuerpo[campo]) {
-      alert(t('alert_falta_campo', { campo: campo.replace(/_/g,' ') }));
-      btn.disabled = false;
-      btn.textContent = t('checkout_confirmar_reserva');
-      return;
-    }
-  }
-  if (modoGrupo && !carritoActivo.length) {
-    alert(t('alert_carrito_vacio'));
-    btn.disabled = false;
-    btn.textContent = t('checkout_confirmar_reserva');
-    return;
-  }
-
-  // Construir FormData para poder adjuntar el comprobante si lo hay
-  const formData = new FormData();
-  for (const [k, v] of Object.entries(cuerpo)) formData.append(k, v);
-  if (modoGrupo) {
-    formData.append('items', JSON.stringify(carritoActivo.map(item => ({
-      habitacion: item.hab.id, fecha_entrada: item.ci, fecha_salida: item.co, huespedes: item.guests,
-    }))));
-  }
-  const comprobante = document.getElementById('comprobante-input')?.files[0];
-  if (comprobante) formData.append('comprobante_pago', comprobante);
-
-  try {
-    const resp  = await fetch(`${API_BASE}/api/reservas${modoGrupo ? '/grupo' : ''}`, {
-      method: 'POST',
-      body: formData,   // sin Content-Type — el navegador lo pone automáticamente con el boundary
-    });
-
-    const datos = await resp.json();
-
-    if (!resp.ok) {
-      alert(datos.error || t('alert_error_reserva'));
-      btn.disabled = false;
-      btn.textContent = t('checkout_confirmar_reserva');
-      return;
-    }
-
-    if (modoGrupo) {
-      carrito = [];
-      renderCarritoFab();
-    }
-
-    if (datos.estado === 'pendiente_pago') {
-      // PayPhone — iniciar polling y mostrar pantalla de espera
-      iniciarPolling(datos.codigo);
-    } else {
-      // Transferencia u otro — confirmación directa
-      document.getElementById('codigo-reserva').textContent = datos.codigo;
-      goToStep(3);
-    }
-
-  } catch (err) {
-    alert(t('alert_error_conexion'));
-    btn.disabled = false;
-    btn.textContent = t('checkout_confirmar_reserva');
-  }
-}
-
-/* ═════════ CONSULTAR DISPONIBILIDAD ═════════ */
-async function consultarDisponibilidad(habitacion, fechaEntrada, fechaSalida) {
-  if (!habitacion || !fechaEntrada || !fechaSalida) return null;
-  try {
-    const resp = await fetch(
-      `${API_BASE}/api/disponibilidad?habitacion=${habitacion}&fecha_entrada=${fechaEntrada}&fecha_salida=${fechaSalida}`
-    );
-    return await resp.json();
-  } catch { return null; }
+  if (error) mostrarErrorReserva(error);
+  else if (error === '') mostrarErrorReserva(t('error_envio'), enlaceWhatsAppReserva(datos));
+  btn.disabled = false;
+  btn.textContent = t('checkout_confirmar_reserva');
 }
 
 /* ═════════ NAV SCROLL ═════════ */

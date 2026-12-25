@@ -137,9 +137,9 @@ router.get('/contactos/export', (req, res) => {
 router.get('/checkins', (req, res) => {
   const db = req.app.get('db');
   const checkins = db.prepare(`
-    SELECT c.*, r.habitacion, r.fecha_entrada, r.fecha_salida
+    SELECT c.*, r.habitacion, r.fecha_entrada, COALESCE(c.fecha_salida, r.fecha_salida) AS fecha_salida
     FROM checkins c
-    JOIN reservas r ON r.codigo = c.codigo_reserva
+    LEFT JOIN reservas r ON r.codigo = c.codigo_reserva
     ORDER BY c.creado_en DESC
   `).all();
 
